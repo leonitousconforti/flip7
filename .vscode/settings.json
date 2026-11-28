@@ -2,7 +2,8 @@
     "files.exclude": {
         "**/tmp": true,
         "**.fsdocs": true,
-        "**/output": true
+        "**/output": true,
+        "**/TestResults": true,
     },
     "files.associations": {
         "flake.lock": "json",
