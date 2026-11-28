@@ -18,10 +18,10 @@
             pkgs.git
             pkgs.nixd
             pkgs.nixfmt
-            pkgs.dotnet-sdk_10
+            pkgs.dotnetCorePackages.sdk_11_0-bin
             pkgs.knope
           ];
-          DOTNET_ROOT = "${pkgs.dotnet-sdk_10}/share/dotnet";
+          DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_11_0-bin}/share/dotnet";
         };
       });
     };
