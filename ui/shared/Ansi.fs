@@ -53,7 +53,8 @@ let private ansiRegex =
 let public stripAnsi (text: string) : string = ansiRegex.Replace(text, "")
 
 // Every character in the Symbols and Pictographs Extended-A block is an emoji
-// two columns wide, the newest included, which Wcwidth's tables may not know yet
+// two columns wide, the newest included, which Wcwidth's tables may not know
+// yet
 let private isPictographExtendedA (codePoint: int) =
     codePoint >= 0x1FA70 && codePoint <= 0x1FAFF
 
