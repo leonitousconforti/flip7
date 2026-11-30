@@ -370,3 +370,64 @@ module public Persistence =
             roundEnds
             |> List.tryFindBack (fun index -> index < cursor)
             |> Option.defaultValue 0
+
+    /// <summary>
+    /// Instants as JSON: an object with the instant's event, players, deck and
+    /// discards. The event, decks and hands are arrays of the lines their own
+    /// Serialize functions write, and each player is an object with its name,
+    /// strategy, targeting, firm score and hand.
+    /// </summary>
+    module public Json =
+        open System.Text
+
+        // Takes strings, so JsonValue.Create is its string overload, which
+        // trimming keeps, rather than its generic one, which needs reflection
+        let private lines (values: string seq) : Json.Nodes.JsonArray =
+            Json.Nodes.JsonArray [|
+                for value in values -> Json.Nodes.JsonValue.Create value :> Json.Nodes.JsonNode
+            |]
+
+        let private linesOf (json: Json.JsonElement) : string list = [
+            for line in json.EnumerateArray() -> line.GetString()
+        ]
+
+        let private playerNode (player: Player) : Json.Nodes.JsonNode =
+            let json = Json.Nodes.JsonObject()
+            json["name"] <- player.Name
+            json["strategy"] <- player.Strategy |> string
+            json["targeting"] <- player.Targeting |> string
+            json["firmScore"] <- player.FirmScore
+            json["hand"] <- player.Hand |> Hand.Serialize |> lines
+            json
+
+        let private playerOf (json: Json.JsonElement) : Player = {
+            Name = json.GetProperty("name").GetString()
+            Strategy = Strategy.Parse(json.GetProperty("strategy").GetString())
+            Targeting = Targeting.Parse(json.GetProperty("targeting").GetString())
+            FirmScore = json.GetProperty("firmScore").GetUInt32()
+            Hand = Hand.Deserialize(linesOf (json.GetProperty "hand"))
+        }
+
+        /// <summary>Converts an instant to JSON that Deserialize reads back.</summary>
+        let public Serialize (instant: Instant) : string =
+            let json = Json.Nodes.JsonObject()
+            json["event"] <- instant.Event |> Event.Serialize |> lines
+            json["players"] <- instant.Players |> List.toArray |> Array.map playerNode |> Json.Nodes.JsonArray
+            json["deck"] <- instant.Deck |> Deck.Serialize |> lines
+            json["discards"] <- instant.Discards |> Deck.Serialize |> lines
+            json.ToJsonString()
+
+        /// <summary>Reads an instant back from the JSON Serialize writes.</summary>
+        let public Deserialize (json: string) : Instant =
+            use document = Json.JsonDocument.Parse json
+            let instant = document.RootElement
+
+            {
+                Event = instant.GetProperty "event" |> linesOf |> Event.Deserialize
+                Players =
+                    instant.GetProperty("players").EnumerateArray()
+                    |> Seq.map playerOf
+                    |> List.ofSeq
+                Deck = instant.GetProperty "deck" |> linesOf |> Deck.Deserialize
+                Discards = instant.GetProperty "discards" |> linesOf |> Deck.Deserialize
+            }
