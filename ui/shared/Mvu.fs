@@ -1,20 +1,36 @@
 module public Mvu
 
 open System
-open System.Threading
 open System.Threading.Tasks
 
 /// How often the heartbeat fires: the render cadence, and the tempo every
 /// polling behavior is measured in.
 let public pollMilliseconds = 30
 
-/// A console model-view-update program: every occurrence arrives as a
-/// message, Update folds it into the model, and the effects each transition
-/// calls for are derived from how the model changed - so a request and the
-/// bookkeeping that tracks it are one fact that cannot drift apart. The
-/// screen is a function of the model, rendered only on the heartbeat, so a
-/// burst of keys coalesces into one redraw and work that lands within a beat
-/// never flashes an intermediate state.
+/// A key press, as the console reports one
+[<Struct>]
+type public Key = {
+    Key: ConsoleKey
+    KeyChar: char
+    Modifiers: ConsoleModifiers
+}
+
+/// Where a program runs: the screen it draws on and the keys it reads
+type public Host = {
+    /// Draws a frame: up to 24 lines of ANSI styled text, 80 columns each
+    Show: string -> unit
+    /// Sends every key press to the callback until the returned handle is
+    /// disposed
+    Listen: (Key -> unit) -> IDisposable
+}
+
+/// A model-view-update program: every occurrence arrives as a message, Update
+/// folds it into the model, and the effects each transition calls for are
+/// derived from how the model changed - so a request and the bookkeeping that
+/// tracks it are one fact that cannot drift apart. The screen is a function of
+/// the model, rendered only on the heartbeat, so a burst of keys coalesces
+/// into one redraw and work that lands within a beat never flashes an
+/// intermediate state.
 type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'key: equality> = {
     /// The starting model, with nothing in flight: the first heartbeat lands
     /// immediately, so startup work flows through the same declared-in-the-
@@ -38,61 +54,40 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     /// True once the program is finished
     Quit: 'model -> bool
     /// Turns a key press into a message
-    Key: ConsoleKeyInfo -> 'msg
+    Key: Key -> 'msg
     /// The heartbeat message
     Tick: 'msg
 }
 
-/// Draws a frame over the one before: from the top left corner, every one of
-/// the 24 rows padded to the 80 columns, so nothing of the last frame remains,
-/// in a single write
-let private show (frame: string) : unit =
-    let lines = frame.Split '\n'
-    Console.SetCursorPosition(0, 0)
-
-    List.init 24 (fun row -> if row < lines.Length then lines[row] else "")
-    |> List.map (fun line -> line + String.replicate (max 0 (80 - visualLength line)) " ")
-    |> String.concat "\n"
-    |> Console.Write
-
-/// Runs a program to completion, returning the subscription's handle: a
-/// mailbox serializes every message into Update, the message sources are a
-/// background key pump thread (which dies with the process) and a ticker
-/// that posts before sleeping so the first beat lands immediately.
-let public run (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'sub> = async {
+/// Runs a program on a host to completion, returning the subscription's
+/// handle: a mailbox serializes every message into Update, the message sources
+/// are the host's key presses and a ticker that posts before sleeping so the
+/// first beat lands immediately, and both stop once the program quits.
+let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'sub> = async {
     let finished = TaskCompletionSource()
     let subscription = TaskCompletionSource<'sub>()
 
     MailboxProcessor.Start(fun inbox ->
         let execute = program.Execute inbox.Post
         subscription.SetResult(program.Subscribe inbox.Post)
+        let listening = host.Listen(program.Key >> inbox.Post)
 
         let rec loop (model: 'model) (viewed: 'key option) = async {
             let! msg = inbox.Receive()
             let model' = program.Update msg model
 
             if program.Quit model' then
+                listening.Dispose()
                 finished.SetResult()
             else
                 program.Effects model model' |> List.iter execute
 
                 if msg = program.Tick && Some(program.ViewKey model') <> viewed then
-                    show (program.View model')
+                    host.Show(program.View model')
                     return! loop model' (Some(program.ViewKey model'))
                 else
                     return! loop model' viewed
         }
-
-        let keys =
-            Thread(
-                ThreadStart(fun () ->
-                    while true do
-                        inbox.Post(program.Key(Console.ReadKey true))
-                )
-            )
-
-        keys.IsBackground <- true
-        keys.Start()
 
         Async.Start(
             async {

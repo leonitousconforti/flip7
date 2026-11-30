@@ -119,20 +119,21 @@ let main args =
         let directory = replay.GetResult <@ ReplayArgs.Directory @>
         let pace = replay.TryGetResult <@ ReplayArgs.Pace @>
         let cacheCapacity = replay.TryGetResult <@ ReplayArgs.CacheCapacity @>
-        withConsole (Replay.Run directory directory pace cacheCapacity)
+        withConsole (Replay.Run ConsoleHost.host directory directory pace cacheCapacity)
         0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
         let seed = simulate.TryGetResult <@ SimulateArgs.Seed @>
         let pace = simulate.TryGetResult <@ SimulateArgs.Pace @>
         let cacheCapacity = simulate.TryGetResult <@ SimulateArgs.CacheCapacity @>
-        withConsole (Simulate.Run players seed pace cacheCapacity)
+        withConsole (Simulate.Run ConsoleHost.host players seed pace cacheCapacity)
         0
     | Some(Play play) ->
         let names = play.GetResult <@ PlayArgs.Names @>
         let seed = play.TryGetResult <@ PlayArgs.Seed @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
-        withConsole (Play.Run names seed pace) |> List.iter (printfn "%s")
+        withConsole (Play.Run ConsoleHost.host names seed pace)
+        |> List.iter (printfn "%s")
         0
     | None ->
         eprintfn "%s" (parser.PrintUsage())

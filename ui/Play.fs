@@ -97,7 +97,7 @@ type private Model = {
 }
 
 type private Msg =
-    | Pressed of ConsoleKeyInfo
+    | Pressed of Mvu.Key
     | Prompted of Prompt
     | Aiming of Aim
     | Refreshed of (int * bool * int list)
@@ -404,14 +404,18 @@ let private view (directory: string) (model: Model) : string =
 
             RenderPlay round instant prompting aimedAt footer
 
-// Plays a game at the terminal, returning what to print once the terminal is
-// restored, since anything printed while the game is on screen is cleared with
-// it
-let public Run (humanNames: string list) (seed: int option) (pace: int option) : Async<string list> = async {
+// Plays a game on a host, returning what to say once the game is off the
+// screen, since anything shown while the game is on screen is drawn over
+let public Run
+    (host: Mvu.Host)
+    (humanNamesAsGiven: string list)
+    (seed: int option)
+    (pace: int option)
+    : Async<string list> = async {
     // A name is shown padded to its column, so spaces around it cannot be seen
     // and only the name inside them is kept, and names that differ only in case
     // look alike at the table, so they count as one name
-    let humanNames = humanNames |> List.map (fun name -> name.Trim())
+    let humanNames = humanNamesAsGiven |> List.map (fun name -> name.Trim())
     let folded (name: string) = name.ToUpperInvariant()
 
     if humanNames.Length < 1 || humanNames.Length > 5 then
@@ -517,8 +521,8 @@ let public Run (humanNames: string list) (seed: int option) (pace: int option) :
 
                 match games.Length with
                 | 0 -> ()
-                | 1 -> Console.Write $"Sage is reading the game under {timelinesRoot}/..."
-                | count -> Console.Write $"Sage is reading the {count} games under {timelinesRoot}/..."
+                | 1 -> host.Show $"Sage is reading the game under {timelinesRoot}/..."
+                | count -> host.Show $"Sage is reading the {count} games under {timelinesRoot}/..."
 
                 let! timelines =
                     Async.Parallel(
@@ -720,7 +724,7 @@ let public Run (humanNames: string list) (seed: int option) (pace: int option) :
                 |> Async.Start
 
     let! driver =
-        Mvu.run {
+        Mvu.run host {
             Init = init
             Update = update
             Effects = effects
