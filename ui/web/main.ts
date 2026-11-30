@@ -1,4 +1,4 @@
-import { dotnet } from "./_framework/dotnet.js";
+import { dotnet } from "dotnet";
 import * as storage from "./storage.js";
 import { createTerminal } from "./terminal.js";
 

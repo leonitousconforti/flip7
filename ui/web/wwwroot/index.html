@@ -16,10 +16,12 @@
         margin: 0 auto;
       }
     </style>
-    <!-- The packages LibMan restores into lib, by the names the scripts import -->
+    <!-- What the scripts import by name: .NET's loader, and the packages LibMan
+         restores into lib -->
     <script type="importmap">
       {
         "imports": {
+          "dotnet": "./_framework/dotnet.js",
           "@xterm/xterm": "./lib/xterm/lib/xterm.mjs",
           "@xterm/addon-webgl": "./lib/addon-webgl/lib/addon-webgl.mjs",
           "@xterm/addon-unicode-graphemes": "./lib/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs"
