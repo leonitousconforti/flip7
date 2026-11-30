@@ -9,7 +9,6 @@ module public Persistence =
 
     open FSharp.Control
 
-#if !FABLE_COMPILER
     let public WriteInstantAsync (directory: string) (instant: Instant) : Async<Instant> = async {
         let path = Directory.CreateDirectory directory
         let toDirectory = fun file -> Path.Join(path.FullName, file)
@@ -134,7 +133,6 @@ module public Persistence =
             let! maybeInstant = ReadInstantAsync instantDirectory
             yield maybeInstant |> Result.defaultWith (fun exn -> raise exn)
     }
-#endif
 
     type private TimelineStoreMessage =
         | Read of index: int * reply: AsyncReplyChannel<Result<Instant, exn>>
@@ -326,7 +324,6 @@ module public Persistence =
                 token
             )
 
-#if !FABLE_COMPILER
         /// <summary>
         /// A store over a timeline directory as the timeline writers fill it:
         /// each instant is staged and then renamed into place, so once
@@ -341,7 +338,6 @@ module public Persistence =
                 ?cacheCapacity = cacheCapacity,
                 ?emitPlayersInSeatedOrder = emitPlayersInSeatedOrder
             )
-#endif
 
         member _.Count = async {
             let! count, _, _ = agent.PostAndAsyncReply Snapshot
