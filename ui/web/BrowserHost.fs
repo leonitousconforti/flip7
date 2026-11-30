@@ -1,32 +1,56 @@
 module public BrowserHost
 
 open System
+open System.IO
 
 open FSharp.Control
 
 open Flip7
 open Flip7.UI.Web
 
-// An instant as one text: each of the files Persistence keeps it as, a line
-// with its name and number of lines, then its lines
-let private textOf (instant: Instant) : string =
-    Persistence.InstantFiles instant
-    |> List.collect (fun (name, lines) -> $"{name} {lines.Length}" :: List.ofArray lines)
-    |> String.concat "\n"
+// .NET in the browser has a file system in memory, so an instant is written
+// there by Persistence just as the terminal app writes one to disk, and the
+// page keeps those files as one text: each file's name and number of lines,
+// then its lines
+let private textOf (instant: Instant) : Async<string> = async {
+    let directory = Path.Join(Path.GetTempPath(), Path.GetRandomFileName())
 
-let private instantOf (text: string) : Instant =
+    try
+        let! _ = Persistence.WriteInstantAsync directory instant
+
+        return
+            Directory.GetFiles directory
+            |> Array.sort
+            |> Array.collect (fun file ->
+                let lines = File.ReadAllLines file
+                Array.append [| $"{Path.GetFileName file} {lines.Length}" |] lines
+            )
+            |> String.concat "\n"
+    finally
+        Directory.Delete(directory, true)
+}
+
+let private instantOf (text: string) : Async<Result<Instant, exn>> = async {
+    let directory =
+        Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Path.GetRandomFileName()))
     let lines = text.Split '\n'
 
-    let rec files (at: int) (found: Map<string, string array>) =
-        if at >= lines.Length then
-            found
-        else
+    let rec write (at: int) =
+        if at < lines.Length then
             let space = lines[at].LastIndexOf ' '
-            let name = lines[at].Substring(0, space)
             let count = int (lines[at].Substring(space + 1))
-            files (at + 1 + count) (Map.add name lines[at + 1 .. at + count] found)
+            File.WriteAllLines(
+                Path.Join(directory.FullName, lines[at].Substring(0, space)),
+                lines[at + 1 .. at + count]
+            )
+            write (at + 1 + count)
 
-    Persistence.InstantOfFiles(files 0 Map.empty)
+    try
+        write 0
+        return! Persistence.ReadInstantAsync directory.FullName
+    finally
+        directory.Delete true
+}
 
 let mutable private listener: Mvu.Key -> unit = ignore
 
@@ -70,7 +94,7 @@ let public host: Mvu.Host = {
         fun game index -> async {
             try
                 let! text = Page.Read(game, index) |> Async.AwaitTask
-                return Ok(instantOf text)
+                return! instantOf text
             with error ->
                 return Error error
         }
@@ -78,7 +102,8 @@ let public host: Mvu.Host = {
         fun game index timeline ->
             timeline
             |> AsyncSeq.mapiAsync (fun offset instant -> async {
-                do! Page.Keep(game, index + int offset, textOf instant) |> Async.AwaitTask
+                let! text = textOf instant
+                do! Page.Keep(game, index + int offset, text) |> Async.AwaitTask
                 return instant
             })
 }
