@@ -36,7 +36,7 @@ jobs:
         run: |
           for rid in linux-x64 osx-x64 osx-arm64 win-x64; do
             out="$RUNNER_TEMP/$rid"
-            dotnet publish ui/Flip7.UI.fsproj \
+            dotnet publish ui/terminal/Flip7.UI.Terminal.fsproj \
               -c Release \
               -r "$rid" \
               --self-contained true \
@@ -45,11 +45,11 @@ jobs:
               -p:DebugType=None \
               -p:DebugSymbols=false \
               -o "$out"
-            if [ -f "$out/Flip7.UI.exe" ]; then
-              mv "$out/Flip7.UI.exe" "$out/flip7.exe"
+            if [ -f "$out/Flip7.UI.Terminal.exe" ]; then
+              mv "$out/Flip7.UI.Terminal.exe" "$out/flip7.exe"
               (cd "$out" && zip "$GITHUB_WORKSPACE/artifacts/flip7-$rid.zip" flip7.exe)
             else
-              mv "$out/Flip7.UI" "$out/flip7"
+              mv "$out/Flip7.UI.Terminal" "$out/flip7"
               tar -czf "artifacts/flip7-$rid.tar.gz" -C "$out" flip7
             fi
           done

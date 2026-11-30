@@ -12,7 +12,7 @@ Set Padding 40
 Set Theme "Catppuccin Mocha"
 
 Hide
-Type "ui/bin/Release/net10.0/Flip7.UI simulate --player Alice --player Bob --player Carol --player Dana --player Eve --seed 3 --pace 45"
+Type "ui/terminal/bin/Release/net10.0/Flip7.UI.Terminal simulate --player Alice --player Bob --player Carol --player Dana --player Eve --seed 3 --pace 45"
 Enter
 Sleep 5
 Show
