@@ -2,7 +2,7 @@
     "profiles": {
         "http": {
             "commandName": "Project",
-            "launchBrowser": true,
+            "launchBrowser": false,
             "applicationUrl": "http://127.0.0.1:5280"
         }
     }
