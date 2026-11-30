@@ -80,7 +80,7 @@ let public playerRow
             tentativeScore
             probabilityToBust
 
-    ((String.replicate 40 " ", preamble.PadRight 40, String.replicate 40 " "), player.Hand)
+    ((String.replicate 40 " ", padRight 40 preamble, String.replicate 40 " "), player.Hand)
     ||> List.fold (fun (topRow, midRow, botRow) card ->
         let c = (cardLabel card).PadRight(2).PadLeft(3)
         topRow + "┌───┐", midRow + $"│{c}│", botRow + "└───┘"

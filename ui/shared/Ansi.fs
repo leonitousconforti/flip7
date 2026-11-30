@@ -52,7 +52,34 @@ let private ansiRegex =
 
 let public stripAnsi (text: string) : string = ansiRegex.Replace(text, "")
 
-let public visualLength (text: string) : int = stripAnsi text |> String.length
+// Every character in the Symbols and Pictographs Extended-A block is an emoji
+// two columns wide, the newest included, which Wcwidth's tables may not know
+// yet
+let private isPictographExtendedA (codePoint: int) =
+    codePoint >= 0x1FA70 && codePoint <= 0x1FAFF
+
+// The columns a user-perceived character takes in a terminal: an emoji joined
+// from several, a letter and its accents, or a wide character each count once
+let private columns (character: string) : int =
+    if isPictographExtendedA (character.EnumerateRunes() |> Seq.head).Value then
+        2
+    else
+        max 0 (Wcwidth.UnicodeCalculator.GetWidth character)
+
+/// The columns text takes in a terminal once its ANSI codes are stripped
+let public visualLength (text: string) : int =
+    let characters =
+        System.Globalization.StringInfo.GetTextElementEnumerator(stripAnsi text)
+
+    let mutable width = 0
+    while characters.MoveNext() do
+        width <- width + columns (characters.GetTextElement())
+
+    width
+
+/// Pads text with spaces to a number of columns
+let public padRight (width: int) (text: string) : string =
+    text + String.replicate (max 0 (width - visualLength text)) " "
 
 let public centered (width: int) (s: string) : string =
     let visLength = visualLength s

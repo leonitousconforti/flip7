@@ -39,7 +39,7 @@ let public host: Mvu.Host = {
             Console.SetCursorPosition(0, 0)
 
             List.init 24 (fun row -> if row < lines.Length then lines[row] else "")
-            |> List.map (fun line -> line + String.replicate (max 0 (80 - visualLength line)) " ")
+            |> List.map (padRight 80)
             |> String.concat "\n"
             |> Console.Write
     Listen =
