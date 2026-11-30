@@ -59,8 +59,6 @@ let main args =
 
     async {
         try
-            // Read inside the try, so a number that does not parse is said on
-            // the page
             let seed = number "seed"
             let pace = number "pace"
             let cacheCapacity = number "cacheCapacity"
@@ -84,12 +82,12 @@ let main args =
                 do! Simulate.Run BrowserHost.host players seed pace cacheCapacity
                 say [ "The game is over. Reload the page to play another." ]
             | names, _ ->
-                let! said, dealt = Play.Run BrowserHost.host names seed pace
+                let! said, dealtSeed = Play.Run BrowserHost.host names seed pace
 
                 say (
                     said
                     @ [
-                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={dealt}."
+                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={dealtSeed}."
                         "Reload the page to play another."
                     ]
                 )
