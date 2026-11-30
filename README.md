@@ -81,8 +81,9 @@ Sage studies the games played in any tab. `?replay` lists them and
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into
 `ui/web/bin/Release/net11.0/publish/wwwroot` and needs the `wasm-tools` workload
-(`dotnet workload install wasm-tools`). The page runs threads, so it has to be
-served with the headers `Cross-Origin-Opener-Policy: same-origin` and
+(`dotnet workload install wasm-tools`). Each release attaches that folder as
+`flip7-web.zip`. The page runs threads, so it has to be served with the headers
+`Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`.
 
 The page's scripts are TypeScript, next to its F# in `ui/web`. The build
