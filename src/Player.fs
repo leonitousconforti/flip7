@@ -2,15 +2,14 @@ namespace Flip7
 
 module private Decoding =
     /// <summary>
-    /// The float a strategy or targeting string holds, read the same on .NET
-    /// and in JavaScript: an optional minus sign, ASCII digits with an optional
-    /// fraction or a fraction alone, and an optional exponent, or exactly NaN,
-    /// Infinity or -Infinity. That covers whatever WriteFloat writes, and
-    /// anything else, spaces and other signs included, is None. A number is
-    /// read by Double.TryParse with only a sign, a point and an exponent
-    /// allowed, which reads the same on .NET and under Fable, once a plus sign
-    /// and any other character are refused, since it reads +1 and spellings of
-    /// NaN and Infinity such as nan as well.
+    /// The float a strategy or targeting string holds, read strictly: an
+    /// optional minus sign, ASCII digits with an optional fraction or a
+    /// fraction alone, and an optional exponent, or exactly NaN, Infinity or
+    /// -Infinity. That covers whatever WriteFloat writes, and anything else,
+    /// spaces and other signs included, is None. A number is read by
+    /// Double.TryParse with only a sign, a point and an exponent allowed, once
+    /// a plus sign and any other character are refused, since it reads +1 and
+    /// spellings of NaN and Infinity such as nan as well.
     /// </summary>
     let internal ReadFloat (text: string) : float option =
         let styles =
@@ -35,7 +34,7 @@ module private Decoding =
 module private Encoding =
     /// <summary>
     /// A float as a strategy or targeting string writes it, in the shortest
-    /// form, as ToString("R") does on .NET and under Fable alike.
+    /// form, as ToString("R") does.
     /// </summary>
     let internal WriteFloat (value: float) : string =
         value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
@@ -47,7 +46,7 @@ open Encoding
 /// A strategy decides whether a player hits or stands. Strategies are
 /// represented as data rather than functions so that they can be serialized and
 /// deserialized; use Strategy.Decider.Default to evaluate one. The numbers in
-/// the string form are read strictly, and the same on .NET and in JavaScript.
+/// the string form are read strictly.
 /// </summary>
 [<RequireQualifiedAccess>]
 type public Strategy =
@@ -161,7 +160,7 @@ type public Strategy =
 /// written with its names between double quotes, a backslash before any quote
 /// or backslash in them, and Otherwise last, as in TakesSides for "Carol"
 /// against "Bob" otherwise PlaysSpitefully. The numbers of PlaysGreedily are
-/// read strictly, and the same on .NET and in JavaScript. A chain of TakesSides
+/// read strictly. A chain of TakesSides
 /// holds at most three, counting the outermost. Parse refuses a deeper one with
 /// a FormatException, Timeline refuses to seat a player on one with an
 /// ArgumentException where the lineup is written, and Decider.Default, and

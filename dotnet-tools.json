@@ -29,13 +29,6 @@
         "csharpier"
       ],
       "rollForward": false
-    },
-    "fable": {
-      "version": "5.28.0",
-      "commands": [
-        "fable"
-      ],
-      "rollForward": false
     }
   }
 }

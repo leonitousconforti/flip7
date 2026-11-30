@@ -524,10 +524,9 @@ let ``a targeting policy round-trips through its string form`` () =
     // twelfth, so a hundred cases all but never miss one
     Check.One(Config.QuickThrowOnFailure.WithMaxTest 100, property)
 
-// Numbers are read strictly, and the same on .NET and in JavaScript. Each of
-// these floats is refused, a fullwidth one and an infinity sign among them,
-// though .NET's own parser reads "1,5" as 15 and "0.5\n" as a half, and
-// float reads "1_0" as 10 on .NET and under Fable alike
+// Numbers are read strictly. Each of these floats is refused, a fullwidth one
+// and an infinity sign among them, though .NET's own parser reads "1,5" as 15
+// and "0.5\n" as a half, and float reads "1_0" as 10
 let private malformedFloats = [
     ""
     "-"
@@ -584,7 +583,7 @@ let ``a malformed number is refused with the parser's own FormatException`` () =
     let strategy = refusedBy Strategy.TryParse Strategy.Parse "strategy"
     let targeting = refusedBy Targeting.TryParse Targeting.Parse "targeting"
 
-    // The strings that a review of the JavaScript found throwing from TryParse
+    // Strings that once threw from TryParse
     targeting "PlaysGreedily a b"
     targeting "TakesSides otherwise PlaysGreedily a b"
 
@@ -608,13 +607,12 @@ let private sameDouble (read: float) (value: float) =
     else
         BitConverter.DoubleToInt64Bits read = BitConverter.DoubleToInt64Bits value
 
-// Every form either platform writes or has written is read, and to the same
-// double on both: JavaScript has written 0.00001 and 1e+21 where .NET writes
-// 1E-05 and 1E+21, and a point may have digits on only one side. An exponent
-// past the largest double reads as Infinity, and a count reaches the top of
-// uint's range
+// Every form a float has been written in is read, 0.00001 and 1e+21 as well as
+// .NET's 1E-05 and 1E+21, and a point may have digits on only one side. An
+// exponent past the largest double reads as Infinity, and a count reaches the
+// top of uint's range
 [<Fact>]
-let ``a number in any form either platform writes parses to its value`` () =
+let ``a number in any form it has been written in parses to its value`` () =
     let accepted = [
         "1E-05", 1e-5
         "0.00001", 1e-5
