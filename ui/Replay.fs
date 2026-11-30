@@ -14,10 +14,10 @@ type private Model = {
     // frames never piles abandoned work onto the store - skipped frames are
     // simply never requested.
     Reading: int option
-    // Whether a snapshot refresh is in flight: turning this on is what
-    // requests one. Exactly one stays outstanding, re-requested by the
-    // heartbeat, so a stalled store leaves the UI live on the last-known
-    // values instead of locked up.
+    // Whether a snapshot refresh is in flight: turning this on is what requests
+    // one. Exactly one stays outstanding, re-requested by the heartbeat, so a
+    // stalled store leaves the UI live on the last-known values instead of
+    // locked up.
     Refreshing: bool
     Quit: bool
 } with
@@ -126,7 +126,22 @@ let private view (source: string) (model: Model) : string =
     else
         ""
 
-let public Run (host: Mvu.Host) (source: string) (store: Persistence.TimelineStore) : Async<unit> = async {
+let public Run
+    (host: Mvu.Host)
+    (source: string)
+    (game: string)
+    (pace: int option)
+    (cacheCapacity: int option)
+    : Async<unit> = async {
+    use store =
+        new Flip7.Persistence.TimelineStore(
+            host.Exists game,
+            host.Read game,
+            ?ingestDelayMilliseconds = Option.map int64 pace,
+            ?cacheCapacity = cacheCapacity,
+            emitPlayersInSeatedOrder = true
+        )
+
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
         | RefreshSnapshot ->

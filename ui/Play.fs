@@ -482,19 +482,19 @@ let public Run
         @ (bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
 
     // What Sage knows of everyone before the game: every game played here
-    // before, read before this game is kept. A timeline is read whole before
-    // it is studied, so that one that cannot be read, such as one
-    // written by an older version, is skipped rather than studied in part.
-    // Simulated games are written under the same root with whatever names and
-    // strategies were asked for, and games were played here before each bot
-    // kept its name, and either would blend into a bot's study under its name.
-    // So a game is studied only if its first instant, read before the rest,
-    // seats a Custom strategy and seats every bot it does as this game would:
-    // every game played here seats a person on a Custom strategy, and a
-    // simulated game that declares one stops at the first question it asks of
-    // that seat. Reading takes some 50 ms a game on disk, so a long history
-    // keeps the screen blank for seconds, and a line says why until the first
-    // frame draws over it
+    // before, read before this game is kept. A timeline is read whole before it
+    // is studied, so that one that cannot be read, such as one written by an
+    // older version, is skipped rather than studied in part. Simulated games
+    // are written under the same root with whatever names and strategies were
+    // asked for, and games were played here before each bot kept its name, and
+    // either would blend into a bot's study under its name. So a game is
+    // studied only if its first instant, read before the rest, seats a Custom
+    // strategy and seats every bot it does as this game would: every game
+    // played here seats a person on a Custom strategy, and a simulated game
+    // that declares one stops at the first question it asks of that seat.
+    // Reading takes some 50 ms a game on disk, so a long history keeps the
+    // screen blank for seconds, and a line says why until the first frame draws
+    // over it
     let studies (seated: Instant) : bool =
         seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
         && seated.Players
@@ -545,8 +545,9 @@ let public Run
                 // game into the next, and every other day is over, so what it
                 // showed of anyone's sides is forgotten. A game not named for
                 // when it started is a sitting of its own. A day is read off a
-                // name as written, as this game's will be. Every game is studied with 10% of each choice out of
-                // character, as Sage scores the game it plays
+                // name as written, as this game's will be. Every game is
+                // studied with 10% of each choice out of character, as Sage
+                // scores the game it plays
                 let today = DateTime.Now.ToString "yyyy-MM-dd"
 
                 let dayOf (game: string) : string =
@@ -660,12 +661,12 @@ let public Run
 
     // The driver: drains the engine into the host until the game ends on its
     // own. A quit or an edit unwinds the paused engine with an exception, which
-    // async propagates here with its original type - an edit continues the
-    // same game, right behind the instants already written. Sage,
-    // when seated, answers for its own seat on the terminal's decider, which
-    // answers every other question, and the game so far its seat's questions
-    // come with is how it follows the game, so the continuation after an edit
-    // is played on that decider too
+    // async propagates here with its original type - an edit continues the same
+    // game, right behind the instants already written. Sage, when seated,
+    // answers for its own seat on the terminal's decider, which answers every
+    // other question, and the game so far its seat's questions come with is how
+    // it follows the game, so the continuation after an edit is played on that
+    // decider too
     let drive (dispatch: Msg -> unit) : Task<unit> =
         let decide =
             match sage with

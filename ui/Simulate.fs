@@ -6,8 +6,8 @@ open FSharp.Control
 
 open Flip7
 
-/// A seat as a player is written for a simulated game: a name, then
-/// optionally a strategy and then a targeting policy, each after a comma, as in
+/// A seat as a player is written for a simulated game: a name, then optionally
+/// a strategy and then a targeting policy, each after a comma, as in
 /// "Alice,HitUntilScore 25,PlaysSpitefully". A name alone plays and aims at
 /// random. The error says which part could not be read
 let public Seat (text: string) : Result<string * Strategy * Targeting, string> =
@@ -46,18 +46,7 @@ let public Run
         | None -> Random()
 
     let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
-
-    use store =
-        new Persistence.TimelineStore(
-            host.Exists game,
-            host.Read game,
-            ?ingestDelayMilliseconds = Option.map int64 pace,
-            ?cacheCapacity = cacheCapacity,
-            emitPlayersInSeatedOrder = true
-        )
-
     use cancellation = new Threading.CancellationTokenSource()
-
     let! producer =
         Timeline.SimulateWith random players
         |> host.Keep game 0
@@ -65,7 +54,7 @@ let public Run
         |> AsyncSeq.iter ignore
         |> Async.StartChild
 
-    do! Replay.Run host $"simulated game {game}" store
+    do! Replay.Run host $"simulated game {game}" game pace cacheCapacity
     cancellation.Cancel()
     do! producer
 }

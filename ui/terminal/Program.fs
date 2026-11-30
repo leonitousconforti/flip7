@@ -1,6 +1,7 @@
 module Program
 
 open System
+open System.IO
 
 open Argu
 
@@ -95,19 +96,15 @@ let main args =
 
     match results.TryGetSubCommand() with
     | Some(Replay replay) ->
-        let directory = replay.GetResult <@ ReplayArgs.Directory @>
         let pace = replay.TryGetResult <@ ReplayArgs.Pace @>
         let cacheCapacity = replay.TryGetResult <@ ReplayArgs.CacheCapacity @>
+        let directory =
+            replay.GetResult <@ ReplayArgs.Directory @> |> Path.TrimEndingDirectorySeparator
 
-        use store =
-            new Flip7.Persistence.TimelineStore(
-                directory,
-                ?ingestDelayMilliseconds = Option.map int64 pace,
-                ?cacheCapacity = cacheCapacity,
-                emitPlayersInSeatedOrder = true
-            )
-
-        withConsole (Replay.Run ConsoleHost.host directory store)
+        let root = Path.GetDirectoryName directory
+        let game = Path.GetFileName directory
+        let host = ConsoleHost.at root
+        withConsole (Replay.Run host directory game pace cacheCapacity)
         0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
