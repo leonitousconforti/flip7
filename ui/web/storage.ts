@@ -10,7 +10,7 @@ type InstantKey = [game: string, index: number];
 type Instant = { [field: string]: unknown };
 
 const database = await new Promise<IDBDatabase>((resolve, reject) => {
-  const request = indexedDB.open("flip7", 3);
+  const request = indexedDB.open("flip7", 4);
 
   // Earlier versions kept instants in shapes of their own, so their games are
   // dropped rather than read
