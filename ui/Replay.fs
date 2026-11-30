@@ -124,23 +124,7 @@ let private view (source: string) (model: Model) : string =
     else
         ""
 
-let public Run
-    (host: Mvu.Host)
-    (source: string)
-    (directory: string)
-    (pace: int option)
-    (cacheCapacity: int option)
-    : Async<unit> = async {
-    let ingestDelayMilliseconds = pace |> Option.map int64
-
-    use store =
-        new Persistence.TimelineStore(
-            directory,
-            ?ingestDelayMilliseconds = ingestDelayMilliseconds,
-            ?cacheCapacity = cacheCapacity,
-            emitPlayersInSeatedOrder = true
-        )
-
+let public Run (host: Mvu.Host) (source: string) (store: Persistence.TimelineStore) : Async<unit> = async {
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
         | RefreshSnapshot ->

@@ -119,7 +119,16 @@ let main args =
         let directory = replay.GetResult <@ ReplayArgs.Directory @>
         let pace = replay.TryGetResult <@ ReplayArgs.Pace @>
         let cacheCapacity = replay.TryGetResult <@ ReplayArgs.CacheCapacity @>
-        withConsole (Replay.Run ConsoleHost.host directory directory pace cacheCapacity)
+
+        use store =
+            new Flip7.Persistence.TimelineStore(
+                directory,
+                ?ingestDelayMilliseconds = Option.map int64 pace,
+                ?cacheCapacity = cacheCapacity,
+                emitPlayersInSeatedOrder = true
+            )
+
+        withConsole (Replay.Run ConsoleHost.host directory store)
         0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
