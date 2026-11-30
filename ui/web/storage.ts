@@ -64,8 +64,7 @@ export async function exists(game: string, index: number): Promise<boolean> {
 export async function read(game: string, index: number): Promise<string> {
     const key: InstantKey = [game, index];
     const instant = await transact("readonly", (instants) => instants.get(key));
-    if (instant === undefined)
-        throw new Error(`${game} keeps no instant ${index}`);
+    if (instant === undefined) throw new Error(`${game} keeps no instant ${index}`);
     return JSON.stringify(instant);
 }
 
