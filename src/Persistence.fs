@@ -319,9 +319,17 @@ module public Persistence =
         /// </summary>
         new(directory: string, ?ingestDelayMilliseconds: int64, ?cacheCapacity: int, ?emitPlayersInSeatedOrder: bool)
             =
+            let exists (index: int) : Async<bool> = async {
+                return Directory.Exists(Path.Join(directory, string index))
+            }
+
+            let read (index: int) : Async<Result<Instant, exn>> = async {
+                return! ReadInstantAsync(Path.Join(directory, string index))
+            }
+
             new TimelineStore(
-                (fun (index: int) -> async { return Directory.Exists(Path.Join(directory, string index)) }),
-                (fun (index: int) -> ReadInstantAsync(Path.Join(directory, string index))),
+                exists,
+                read,
                 ?ingestDelayMilliseconds = ingestDelayMilliseconds,
                 ?cacheCapacity = cacheCapacity,
                 ?emitPlayersInSeatedOrder = emitPlayersInSeatedOrder

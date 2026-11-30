@@ -13,30 +13,6 @@ let private lineup = [
     "Dave", Strategy.HitUntilScore 25u, Targeting.PlaysGreedily(0.8, 0.2)
 ]
 
-// A player as the terminal app takes one: a name, optionally with a strategy
-// and then a targeting policy after commas
-let private player (text: string) : string * Strategy * Targeting =
-    let parts = text.Split ','
-
-    let strategy =
-        match parts with
-        | [| _ |] -> Strategy.Random
-        | _ ->
-            match Strategy.TryParse parts[1] with
-            | Some strategy -> strategy
-            | None -> raise (ArgumentException $"invalid strategy for {parts[0]}: {parts[1]}")
-
-    let targeting =
-        match parts with
-        | [| _ |]
-        | [| _; _ |] -> Targeting.ChoosesRandomly
-        | _ ->
-            match Targeting.TryParse parts[2] with
-            | Some targeting -> targeting
-            | None -> raise (ArgumentException $"invalid targeting for {parts[0]}: {parts[2]}")
-
-    parts[0], strategy, targeting
-
 // What is said once a game is off the screen, in lines that fit the page's 80
 // columns
 let private say (lines: string list) : unit =
@@ -60,7 +36,7 @@ let private say (lines: string list) : unit =
 /// while another tab still plays it, `?replay` lists the games kept, and
 /// otherwise a game is simulated, with each
 /// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` seated if any are given.
-/// `seed` and `pace` are as in the terminal app
+/// `seed`, `pace` and `cacheCapacity` are as in the terminal app
 [<EntryPoint>]
 let main args =
     // As many pool threads as the page started workers for (see main.ts)
@@ -68,16 +44,11 @@ let main args =
     ThreadPool.SetMinThreads(threads, threads) |> ignore
     ThreadPool.SetMaxThreads(threads, threads) |> ignore
 
+    // The address's parameters, decoded by the page: each name, then its value
     let query =
-        (Array.tryHead args |> Option.defaultValue "").TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
-        |> Array.map (fun pair ->
-            let name, value =
-                match pair.IndexOf '=' with
-                | -1 -> pair, ""
-                | at -> pair.Substring(0, at), pair.Substring(at + 1)
-
-            name, Uri.UnescapeDataString(value.Replace('+', ' '))
-        )
+        args
+        |> Array.chunkBySize 2
+        |> Array.map (fun pair -> pair[0], pair[1])
         |> List.ofArray
 
     let values (name: string) =
@@ -88,6 +59,10 @@ let main args =
 
     async {
         try
+            let seed = number "seed"
+            let pace = number "pace"
+            let cacheCapacity = number "cacheCapacity"
+
             match values "play", values "replay" with
             | [], [ "" ] ->
                 let! games = BrowserHost.host.Games
@@ -96,27 +71,26 @@ let main args =
                 | [] -> say [ "No games are kept yet." ]
                 | games -> say ("Open ?replay= and one of the games kept:" :: games)
             | [], game :: _ ->
-                use store =
-                    new Persistence.TimelineStore(
-                        BrowserHost.host.Exists game,
-                        BrowserHost.host.Read game,
-                        ?ingestDelayMilliseconds = Option.map int64 (number "pace"),
-                        emitPlayersInSeatedOrder = true
-                    )
-
-                do! Replay.Run BrowserHost.host game store
+                do! Replay.Run BrowserHost.host game game pace cacheCapacity
                 say [ "Reload the page to replay it again." ]
             | [], [] ->
                 let players =
                     match values "player" with
                     | [] -> lineup
-                    | players -> players |> List.map player
+                    | players -> players |> List.map (Simulate.Seat >> Result.defaultWith failwith)
 
-                do! Simulate.Run BrowserHost.host players (number "seed") (number "pace") None
+                do! Simulate.Run BrowserHost.host players seed pace cacheCapacity
                 say [ "The game is over. Reload the page to play another." ]
             | names, _ ->
-                let! said = Play.Run BrowserHost.host names (number "seed") (number "pace")
-                say (said @ [ "Reload the page to play another." ])
+                let! said, dealtSeed = Play.Run BrowserHost.host names seed pace
+
+                say (
+                    said
+                    @ [
+                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={dealtSeed}."
+                        "Reload the page to play another."
+                    ]
+                )
         with error ->
             say [ error.Message ]
     }

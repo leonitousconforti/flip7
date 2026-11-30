@@ -72,7 +72,7 @@ engine and Sage compiled to WebAssembly on a thread per core. Run `dotnet run
 --project ui/web` and open the address it prints in Chrome. A game is simulated
 unless the address asks for seats with `?play=You&play=A%20Friend`. A simulated
 game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
-given, and `seed` and `pace` work as in the terminal app.
+given, and `seed`, `pace` and `cacheCapacity` work as in the terminal app.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
 Sage studies the games played in any tab. `?replay` lists them and

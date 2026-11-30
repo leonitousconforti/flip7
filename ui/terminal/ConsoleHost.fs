@@ -5,9 +5,6 @@ open System.IO
 
 open Flip7
 
-// Every game is kept in a directory of its own under here
-let private root = "timelines"
-
 let mutable private listener: Mvu.Key -> unit = ignore
 
 // Console.ReadKey cannot be cancelled, so one thread reads every key the
@@ -29,10 +26,11 @@ let private pump =
         thread.IsBackground <- true
         thread.Start()
 
-/// The terminal: frames are drawn over the last from the top left corner, with
-/// every one of the 24 rows padded to the 80 columns so nothing of the last
-/// frame remains, in a single write, and games are kept on disk
-let public host: Mvu.Host = {
+/// The terminal, with its games kept on disk under a directory, each in a
+/// directory of its own named for the game: frames are drawn over the last from
+/// the top left corner, with every one of the 24 rows padded to the 80 columns
+/// so nothing of the last frame remains, in a single write
+let public at (root: string) : Mvu.Host = {
     Show =
         fun frame ->
             let lines = frame.Split '\n'
@@ -68,3 +66,6 @@ let public host: Mvu.Host = {
     Read = fun game index -> Persistence.ReadInstantAsync(Path.Join(root, game, string index))
     Keep = fun game index timeline -> Persistence.WriteTimelineLazyFrom (Path.Join(root, game)) index timeline
 }
+
+/// The terminal, with its games kept under timelines in the current directory
+let public host: Mvu.Host = at "timelines"

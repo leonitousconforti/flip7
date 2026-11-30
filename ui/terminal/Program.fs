@@ -1,6 +1,7 @@
 module Program
 
 open System
+open System.IO
 
 open Argu
 
@@ -64,28 +65,7 @@ type public Arguments =
 
 let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
-    |> List.map (fun player ->
-        let parts = player.Split ','
-
-        let strategy =
-            match parts with
-            | [| _ |] -> Flip7.Strategy.Random
-            | _ ->
-                match Flip7.Strategy.TryParse parts[1] with
-                | Some strategy -> strategy
-                | None -> simulate.Raise $"invalid strategy for {parts[0]}: {parts[1]}"
-
-        let targeting =
-            match parts with
-            | [| _ |]
-            | [| _; _ |] -> Flip7.Targeting.ChoosesRandomly
-            | _ ->
-                match Flip7.Targeting.TryParse parts[2] with
-                | Some targeting -> targeting
-                | None -> simulate.Raise $"invalid targeting for {parts[0]}: {parts[2]}"
-
-        parts[0], strategy, targeting
-    )
+    |> List.map (Simulate.Seat >> Result.defaultWith simulate.Raise)
 
 // Every mode shares the same console lifecycle - cleared and cursor hidden on
 // the way in, cleared and cursor restored on the way out, even on a crash - and
@@ -116,19 +96,15 @@ let main args =
 
     match results.TryGetSubCommand() with
     | Some(Replay replay) ->
-        let directory = replay.GetResult <@ ReplayArgs.Directory @>
         let pace = replay.TryGetResult <@ ReplayArgs.Pace @>
         let cacheCapacity = replay.TryGetResult <@ ReplayArgs.CacheCapacity @>
+        let directory =
+            replay.GetResult <@ ReplayArgs.Directory @> |> Path.TrimEndingDirectorySeparator
 
-        use store =
-            new Flip7.Persistence.TimelineStore(
-                directory,
-                ?ingestDelayMilliseconds = Option.map int64 pace,
-                ?cacheCapacity = cacheCapacity,
-                emitPlayersInSeatedOrder = true
-            )
-
-        withConsole (Replay.Run ConsoleHost.host directory store)
+        let root = Path.GetDirectoryName directory
+        let game = Path.GetFileName directory
+        let host = ConsoleHost.at root
+        withConsole (Replay.Run host directory game pace cacheCapacity)
         0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
@@ -141,7 +117,12 @@ let main args =
         let names = play.GetResult <@ PlayArgs.Names @>
         let seed = play.TryGetResult <@ PlayArgs.Seed @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
-        withConsole (Play.Run ConsoleHost.host names seed pace)
+        let said, seed = withConsole (Play.Run ConsoleHost.host names seed pace)
+
+        said
+        @ [
+            $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
+        ]
         |> List.iter (printfn "%s")
         0
     | None ->
