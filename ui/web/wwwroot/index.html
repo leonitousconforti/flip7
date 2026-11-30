@@ -4,22 +4,31 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>flip7</title>
+    <link rel="stylesheet" href="lib/xterm/css/xterm.css" />
     <style>
       body {
         margin: 0;
         background: #f8f8f8;
       }
 
-      canvas {
-        display: block;
-        max-width: 1100px;
+      #terminal {
+        width: fit-content;
         margin: 0 auto;
-        outline: none;
       }
     </style>
+    <!-- The packages LibMan restores into lib, by the names the scripts import -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@xterm/xterm": "./lib/xterm/lib/xterm.mjs",
+          "@xterm/addon-webgl": "./lib/addon-webgl/lib/addon-webgl.mjs",
+          "@xterm/addon-unicode-graphemes": "./lib/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs"
+        }
+      }
+    </script>
   </head>
   <body>
-    <canvas id="terminal" tabindex="0"></canvas>
+    <div id="terminal"></div>
     <script type="module" src="main.js"></script>
   </body>
 </html>

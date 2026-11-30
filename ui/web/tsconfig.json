@@ -8,7 +8,13 @@
     "noEmitOnError": true,
     "rootDir": ".",
     "outDir": "wwwroot",
-    "rootDirs": [".", "wwwroot"]
+    "rootDirs": [".", "wwwroot"],
+    // The packages LibMan restores, which index.html maps to their scripts
+    "paths": {
+      "@xterm/xterm": ["./wwwroot/lib/xterm/typings/xterm.d.ts"],
+      "@xterm/addon-webgl": ["./wwwroot/lib/addon-webgl/typings/addon-webgl.d.ts"],
+      "@xterm/addon-unicode-graphemes": ["./wwwroot/lib/addon-unicode-graphemes/typings/addon-unicode-graphemes.d.ts"]
+    }
   },
   "include": ["*.ts"]
 }

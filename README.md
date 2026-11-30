@@ -88,4 +88,6 @@ served with the headers `Cross-Origin-Opener-Policy: same-origin` and
 The page's scripts are TypeScript, next to its F# in `ui/web`. The build
 compiles them into `ui/web/wwwroot` through the `Microsoft.TypeScript.MSBuild`
 package, whose compiler runs on Node, so building `ui/web` needs `node` on the
-path. The flake's dev shell provides it.
+path. The flake's dev shell provides it. The terminal is drawn by xterm.js,
+which the build restores from npm into `ui/web/wwwroot/lib` with LibMan, as
+`ui/web/libman.json` lists.

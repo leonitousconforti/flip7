@@ -30,4 +30,18 @@
     <Content Update="tsconfig.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Restores the npm packages in libman.json into wwwroot/lib -->
+    <PackageReference Include="Microsoft.Web.LibraryManager.Build" Version="3.0.114" PrivateAssets="all" />
+    <Content Remove="libman.json" />
+  </ItemGroup>
+
+  <!-- LibMan restores as the build starts, after wwwroot was listed, so a
+       clean build would not serve the files it restored without these -->
+  <Target Name="ServeRestoredLibraries" AfterTargets="LibraryManagerRestore">
+    <ItemGroup>
+      <Content Include="wwwroot/lib/**" Exclude="@(Content);wwwroot/lib/**/*.d.ts" />
+    </ItemGroup>
+  </Target>
+
 </Project>

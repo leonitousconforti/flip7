@@ -9,6 +9,8 @@ artifacts/
 
 timelines/
 
-# Compiled from ui/web/*.ts, and the runtime's declarations they import
+# Compiled from ui/web/*.ts, the runtime's declarations they import, and the
+# packages LibMan restores
 ui/web/wwwroot/*.js
 ui/web/wwwroot/_framework/
+ui/web/wwwroot/lib/

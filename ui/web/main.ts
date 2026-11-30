@@ -16,9 +16,7 @@ declare global {
   var flip7: Page;
 }
 
-const canvas = document.getElementById("terminal") as HTMLCanvasElement;
-globalThis.flip7 = { ...createTerminal(canvas), ...storage };
-canvas.focus();
+globalThis.flip7 = { ...createTerminal(document.getElementById("terminal")!), ...storage };
 
 // Ask that the games kept survive the browser running short of space
 navigator.storage?.persist?.();
