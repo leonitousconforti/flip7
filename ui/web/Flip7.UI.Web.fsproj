@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <WasmEnableThreads>true</WasmEnableThreads>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Compiling ahead of time needs the wasm-tools workload, so only a
+         publish does, both in the publish itself and in the one the WebAssembly
+         SDK nests in it, which clears _IsPublishing -->
+    <RunAOTCompilation Condition="'$(_IsPublishing)' == 'true' or '$(WasmBuildingForNestedPublish)' == 'true'">true</RunAOTCompilation>
+    <!-- Copies the runtime's declarations for dotnet.js, which main.ts imports,
+         into wwwroot/_framework -->
+    <WasmEmitTypeScriptDefinitions>true</WasmEmitTypeScriptDefinitions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="BrowserHost.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Flip7.UI.fsproj" />
+    <ProjectReference Include="..\web-interop\Flip7.UI.Web.Interop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="6.0.3" PrivateAssets="all" />
+    <Content Update="tsconfig.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Restores the npm packages in libman.json into wwwroot/lib -->
+    <PackageReference Include="Microsoft.Web.LibraryManager.Build" Version="3.0.114" PrivateAssets="all" />
+    <Content Remove="libman.json" />
+  </ItemGroup>
+
+  <!-- LibMan restores as the build starts, after wwwroot was listed, so a
+       clean build would not serve the files it restored without these -->
+  <Target Name="ServeRestoredLibraries" AfterTargets="LibraryManagerRestore">
+    <ItemGroup>
+      <Content Include="wwwroot/lib/**" Exclude="@(Content);wwwroot/lib/**/*.d.ts" />
+    </ItemGroup>
+  </Target>
+
+</Project>

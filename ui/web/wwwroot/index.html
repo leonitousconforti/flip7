@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>flip7</title>
+    <link rel="stylesheet" href="lib/xterm/css/xterm.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #f8f8f8;
+      }
+
+      #terminal {
+        width: fit-content;
+        margin: 0 auto;
+      }
+    </style>
+    <!-- What the scripts import by name: .NET's loader, and the packages LibMan
+         restores into lib -->
+    <script type="importmap">
+      {
+        "imports": {
+          "dotnet": "./_framework/dotnet.js",
+          "@xterm/xterm": "./lib/xterm/lib/xterm.mjs",
+          "@xterm/addon-webgl": "./lib/addon-webgl/lib/addon-webgl.mjs",
+          "@xterm/addon-unicode-graphemes": "./lib/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="terminal"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

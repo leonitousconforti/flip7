@@ -17,8 +17,8 @@ tab_width=2
 indent_size=2
 indent_style=space
 
-# FSProj files
-[*.{fsproj,fsxproj,sln,slnx}]
+# Project and solution files
+[*.{fsproj,fsxproj,csproj,sln,slnx}]
 tab_width=2
 indent_size=2
 indent_style=space

@@ -64,3 +64,30 @@ unfolds. The left and right arrows step instant by instant, up and down jump
 between rounds, Home and End snap to the ends, and the final instant names the
 winner. Simulated games are written under `timelines/`, so `dotnet run --project
 ui/terminal -- replay <directory>` reopens one later.
+
+## In a browser
+
+`ui/web` runs play, simulate and replay in a browser, drawn on a canvas, with the
+engine and Sage compiled to WebAssembly on a thread per core. Run `dotnet run
+--project ui/web` and open the address it prints in Chrome. A game is simulated
+unless the address asks for seats with `?play=You&play=A%20Friend`. A simulated
+game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
+given, and `seed` and `pace` work as in the terminal app.
+
+Games are kept in the browser's IndexedDB, which every tab of the site shares, so
+Sage studies the games played in any tab. `?replay` lists them and
+`?replay=<game>` replays one, following it while another tab still plays it.
+
+`dotnet run` interprets the .NET code, which is several times slower than
+`dotnet publish ui/web -c Release`, which compiles it ahead of time into
+`ui/web/bin/Release/net11.0/publish/wwwroot` and needs the `wasm-tools` workload
+(`dotnet workload install wasm-tools`). The page runs threads, so it has to be
+served with the headers `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`.
+
+The page's scripts are TypeScript, next to its F# in `ui/web`. The build
+compiles them into `ui/web/wwwroot` through the `Microsoft.TypeScript.MSBuild`
+package, whose compiler runs on Node, so building `ui/web` needs `node` on the
+path. The flake's dev shell provides it. The terminal is drawn by xterm.js,
+which the build restores from npm into `ui/web/wwwroot/lib` with LibMan, as
+`ui/web/libman.json` lists.
