@@ -40,9 +40,9 @@ type public Host = {
 /// folds it into the model, and the effects each transition calls for are
 /// derived from how the model changed - so a request and the bookkeeping that
 /// tracks it are one fact that cannot drift apart. The screen is a function of
-/// the model, rendered only on the heartbeat, so a burst of keys coalesces
-/// into one redraw and work that lands within a beat never flashes an
-/// intermediate state.
+/// the model, rendered only on the heartbeat, so a burst of keys coalesces into
+/// one redraw and work that lands within a beat never flashes an intermediate
+/// state.
 type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'key: equality> = {
     /// The starting model, with nothing in flight: the first heartbeat lands
     /// immediately, so startup work flows through the same declared-in-the-
@@ -54,11 +54,11 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     Effects: 'model -> 'model -> 'effect list
     /// Starts one effect, posting whatever it produces back as a message
     Execute: ('msg -> unit) -> 'effect -> unit
-    /// Connects external message sources: called once with dispatch before
-    /// the first message, so a background process born outside the loop can
-    /// post into it for the program's whole life. Whatever it returns - a
-    /// handle to that process, or unit when there is none - is what run
-    /// returns once the program finishes
+    /// Connects external message sources: called once with dispatch before the
+    /// first message, so a background process born outside the loop can post
+    /// into it for the program's whole life. Whatever it returns - a handle to
+    /// that process, or unit when there is none - is what run returns once the
+    /// program finishes
     Subscribe: ('msg -> unit) -> 'sub
     /// What the screen is a function of: rendered only when this changes
     ViewKey: 'model -> 'key
@@ -71,10 +71,12 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     Tick: 'msg
 }
 
-/// Runs a program on a host to completion, returning the subscription's
-/// handle: a mailbox serializes every message into Update, the message sources
-/// are the host's key presses and a ticker that posts before sleeping so the
-/// first beat lands immediately, and both stop once the program quits.
+/// Runs a program on a host to completion, returning the subscription's handle:
+/// a mailbox serializes every message into Update, the message sources are the
+/// host's key presses and a ticker that posts before sleeping so the first beat
+/// lands immediately, and both stop once the program quits. An exception that
+/// ends the loop ends the run with it, rather than leaving the screen frozen on
+/// its last frame.
 let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'sub> = async {
     let finished = TaskCompletionSource()
     let subscription = TaskCompletionSource<'sub>()
@@ -111,7 +113,7 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
 
         loop program.Init None
     )
-    |> ignore
+    |> fun loop -> loop.Error.Add(fun error -> finished.TrySetException error |> ignore)
 
     do! finished.Task |> Async.AwaitTask
 

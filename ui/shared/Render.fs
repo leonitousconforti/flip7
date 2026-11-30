@@ -41,8 +41,8 @@ let private captionStyle (event: Event) : string list =
     | _ -> []
 
 /// Renders a progress bar for the timeline, with round boundaries and the
-/// current cursor position marked. Takes plain values rather than the store,
-/// so a single Snapshot per frame flows down through the whole render.
+/// current cursor position marked. Takes plain values rather than the store, so
+/// a single Snapshot per frame flows down through the whole render.
 let private progressBar (count: int) (roundEnds: int list) (cursor: int) : string =
     let cellOf index = index * barWidth / count
     let cells = Array.create barWidth "─"
