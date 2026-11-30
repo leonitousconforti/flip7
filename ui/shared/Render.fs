@@ -189,11 +189,11 @@ let public RenderLoading
     (source: string)
     ((count, _isComplete, roundEnds): int * bool * int list)
     (cursor: int)
-    (spin: int)
+    (spin: int64)
     : string =
     let status = statusLine $"replay: {source}" $"instant {cursor + 1}/{count}"
     let caption =
-        $"{spinner[spin % spinner.Length]} loading instant {cursor + 1}"
+        $"{spinner[int (spin % int64 spinner.Length)]} loading instant {cursor + 1}"
         |> centered width
         |> styled [ Ansi.Dim; Ansi.Cyan ]
 

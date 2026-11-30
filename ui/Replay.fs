@@ -105,13 +105,15 @@ let private effects (before: Model) (after: Model) : Effect list = [
         RefreshSnapshot
 ]
 
-let private spin () : int =
-    int (Environment.TickCount64 / int64 Mvu.pollMilliseconds)
+// Heartbeats since the clock started, which turn the loading spinner. The count
+// can pass what an int holds, as in a browser, where the clock counts from 1970
+let private spin () : int64 =
+    Environment.TickCount64 / int64 Mvu.pollMilliseconds
 
 let private viewKey (model: Model) =
     let count, _, _ = model.Snapshot
     let loading = count > 0 && model.Frame.IsNone
-    model.Cursor, model.Snapshot, model.Frame, (if loading then spin () else 0)
+    model.Cursor, model.Snapshot, model.Frame, (if loading then spin () else 0L)
 
 let private view (source: string) (model: Model) : string =
     let count, _, _ = model.Snapshot
