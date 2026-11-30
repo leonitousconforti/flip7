@@ -8,5 +8,6 @@
   <Folder Name="/ui/">
     <Project Path="ui/Flip7.UI.fsproj" />
     <Project Path="ui/terminal/Flip7.UI.Terminal.fsproj" />
+    <Project Path="ui/web/Flip7.UI.Web.fsproj" />
   </Folder>
 </Solution>

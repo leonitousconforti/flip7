@@ -27,3 +27,14 @@ jobs:
       - run: dotnet build -c Release
       - run: dotnet test --no-build -c Release
       - run: dotnet pack --no-build -c Release -o artifacts
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+      # Compiling ahead of time is the one step that needs the workload
+      - run: dotnet workload install wasm-tools
+      - run: dotnet publish ui/web -c Release

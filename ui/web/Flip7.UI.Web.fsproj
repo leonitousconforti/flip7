@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <WasmEnableThreads>true</WasmEnableThreads>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Compiling ahead of time needs the wasm-tools workload, so only a publish
+         does, both in the publish itself and in the one the WebAssembly SDK nests
+         in it, which clears _IsPublishing -->
+    <RunAOTCompilation Condition="'$(_IsPublishing)' == 'true' or '$(WasmBuildingForNestedPublish)' == 'true'">true</RunAOTCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="BrowserHost.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Flip7.UI.fsproj" />
+  </ItemGroup>
+
+</Project>

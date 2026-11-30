@@ -64,3 +64,20 @@ unfolds. The left and right arrows step instant by instant, up and down jump
 between rounds, Home and End snap to the ends, and the final instant names the
 winner. Simulated games are written under `timelines/`, so `dotnet run --project
 ui/terminal -- replay <directory>` reopens one later.
+
+## In a browser
+
+`ui/web` runs play and simulate in a browser, drawn on a canvas, with the engine
+and Sage compiled to WebAssembly on a thread per core. Run `dotnet run --project
+ui/web` and open the address it prints in Chrome. A game is simulated unless the
+address asks for seats with `?play=You&play=A%20Friend`. A simulated game seats
+`?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player given, and
+`seed` and `pace` work as in the terminal app. Games are kept until the page is
+closed.
+
+`dotnet run` interprets the .NET code, which is several times slower than
+`dotnet publish ui/web -c Release`, which compiles it ahead of time into
+`ui/web/bin/Release/net11.0/publish/wwwroot` and needs the `wasm-tools` workload
+(`dotnet workload install wasm-tools`). The page runs threads, so it has to be
+served with the headers `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`.
