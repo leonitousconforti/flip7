@@ -408,7 +408,9 @@ module public Persistence =
             Hand = Hand.Deserialize(linesOf (json.GetProperty "hand"))
         }
 
-        /// <summary>Converts an instant to JSON that Deserialize reads back.</summary>
+        /// <summary>
+        /// Converts an instant to JSON that Deserialize reads back.
+        /// </summary>
         let public Serialize (instant: Instant) : string =
             let json = Json.Nodes.JsonObject()
             json["event"] <- instant.Event |> Event.Serialize |> lines
@@ -417,7 +419,9 @@ module public Persistence =
             json["discards"] <- instant.Discards |> Deck.Serialize |> lines
             json.ToJsonString()
 
-        /// <summary>Reads an instant back from the JSON Serialize writes.</summary>
+        /// <summary>
+        /// Reads an instant back from the JSON Serialize writes.
+        /// </summary>
         let public Deserialize (json: string) : Instant =
             use document = Json.JsonDocument.Parse json
             let instant = document.RootElement
