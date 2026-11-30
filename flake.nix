@@ -20,6 +20,7 @@
             pkgs.nixfmt
             pkgs.dotnetCorePackages.sdk_11_0-bin
             pkgs.knope
+            pkgs.nodejs-slim
           ];
           DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_11_0-bin}/share/dotnet";
         };
