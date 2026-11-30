@@ -1,4 +1,39 @@
 # Changelog
+## 0.3.1 (2026-11-30)
+
+### Features
+
+#### Read and write instants as JSON
+
+`Persistence.Json.Serialize` turns an instant into JSON, and
+`Persistence.Json.Deserialize` reads it back. The event, decks and hands are
+arrays of the lines their own `Serialize` functions write, and each player is
+an object with its name, strategy, targeting, firm score and hand. It uses
+System.Text.Json's document types rather than reflection, so trimmed apps keep
+it working.
+
+### Fixes
+
+#### Fit the play screen in 24 rows
+
+The play screen was 25 rows tall, so in a 24 row terminal its top rule scrolled
+out of view. It now fits, and the play editor no longer clears the screen before
+every frame.
+
+#### Play and simulate in a browser
+
+`ui/web` runs play, simulate and replay in a browser on .NET's WebAssembly
+runtime, with threads and ahead of time compilation, drawn on a canvas that
+looks like the terminal app. The page's address picks the mode and players.
+Games are kept in IndexedDB, where every tab of the site can replay or study
+them.
+
+#### Move the terminal app to ui/terminal
+
+The terminal app's project moves to `ui/terminal`, beside the library in `ui`
+that holds play, replay and simulate, so it runs with `dotnet run --project
+ui/terminal`.
+
 ## 0.3.0 (2026-11-30)
 
 ### Breaking Changes
