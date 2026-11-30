@@ -29,6 +29,13 @@
     <Content Update="tsconfig.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <!-- What dotnet watch, run without hot reload, also restarts for besides the
+       F#: each restart rebuilds, compiling the TypeScript, and the open page
+       reloads itself -->
+  <ItemGroup>
+    <Watch Include="*.ts;wwwroot/index.html" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Restores the npm packages in libman.json into wwwroot/lib -->
     <PackageReference Include="Microsoft.Web.LibraryManager.Build" Version="3.0.114" PrivateAssets="all" />
