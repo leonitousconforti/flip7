@@ -5,9 +5,9 @@
     <TargetFramework>net11.0</TargetFramework>
     <WasmEnableThreads>true</WasmEnableThreads>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- Compiling ahead of time needs the wasm-tools workload, so only a publish
-         does, both in the publish itself and in the one the WebAssembly SDK nests
-         in it, which clears _IsPublishing -->
+    <!-- Compiling ahead of time needs the wasm-tools workload, so only a
+         publish does, both in the publish itself and in the one the WebAssembly
+         SDK nests in it, which clears _IsPublishing -->
     <RunAOTCompilation Condition="'$(_IsPublishing)' == 'true' or '$(WasmBuildingForNestedPublish)' == 'true'">true</RunAOTCompilation>
     <!-- Copies the runtime's declarations for dotnet.js, which main.ts imports,
          into wwwroot/_framework -->
@@ -25,8 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Compiles the page's scripts (*.ts, see tsconfig.json) into wwwroot,
-         running TypeScript's compiler under Node -->
     <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="6.0.3" PrivateAssets="all" />
     <Content Update="tsconfig.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
