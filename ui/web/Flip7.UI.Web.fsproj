@@ -15,7 +15,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="BrowserPersistence.fs" />
     <Compile Include="BrowserHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

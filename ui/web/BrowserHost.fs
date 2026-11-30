@@ -53,7 +53,7 @@ let public host: Mvu.Host = {
         fun game index -> async {
             try
                 let! json = Page.Read(game, index) |> Async.AwaitTask
-                return Ok(BrowserPersistence.Deserialize json)
+                return Ok(Persistence.Json.Deserialize json)
             with error ->
                 return Error error
         }
@@ -62,7 +62,7 @@ let public host: Mvu.Host = {
             timeline
             |> AsyncSeq.mapiAsync (fun offset instant -> async {
                 do!
-                    Page.Keep(game, index + int offset, BrowserPersistence.Serialize instant)
+                    Page.Keep(game, index + int offset, Persistence.Json.Serialize instant)
                     |> Async.AwaitTask
 
                 return instant

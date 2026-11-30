@@ -32,14 +32,13 @@ public static partial class Page
     public static partial Task<bool> Exists(string game, int index);
 
     /// <summary>
-    /// The instant at an index of a game, as the JSON BrowserPersistence
-    /// writes.
+    /// The instant at an index of a game, as the JSON Persistence.Json writes.
     /// </summary>
     [JSImport("globalThis.flip7.read")]
     public static partial Task<string> Read(string game, int index);
 
     /// <summary>
-    /// Keeps the instant at an index of a game, as the JSON BrowserPersistence
+    /// Keeps the instant at an index of a game, as the JSON Persistence.Json
     /// writes.
     /// </summary>
     [JSImport("globalThis.flip7.keep")]
