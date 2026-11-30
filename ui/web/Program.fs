@@ -36,7 +36,7 @@ let private say (lines: string list) : unit =
 /// while another tab still plays it, `?replay` lists the games kept, and
 /// otherwise a game is simulated, with each
 /// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` seated if any are given.
-/// `seed` and `pace` are as in the terminal app
+/// `seed`, `pace` and `cacheCapacity` are as in the terminal app
 [<EntryPoint>]
 let main args =
     // As many pool threads as the page started workers for (see main.ts)
@@ -59,6 +59,12 @@ let main args =
 
     async {
         try
+            // Read inside the try, so a number that does not parse is said on
+            // the page
+            let seed = number "seed"
+            let pace = number "pace"
+            let cacheCapacity = number "cacheCapacity"
+
             match values "play", values "replay" with
             | [], [ "" ] ->
                 let! games = BrowserHost.host.Games
@@ -67,15 +73,7 @@ let main args =
                 | [] -> say [ "No games are kept yet." ]
                 | games -> say ("Open ?replay= and one of the games kept:" :: games)
             | [], game :: _ ->
-                use store =
-                    new Persistence.TimelineStore(
-                        BrowserHost.host.Exists game,
-                        BrowserHost.host.Read game,
-                        ?ingestDelayMilliseconds = Option.map int64 (number "pace"),
-                        emitPlayersInSeatedOrder = true
-                    )
-
-                do! Replay.Run BrowserHost.host game store
+                do! Replay.Run BrowserHost.host game game pace cacheCapacity
                 say [ "Reload the page to replay it again." ]
             | [], [] ->
                 let players =
@@ -83,15 +81,15 @@ let main args =
                     | [] -> lineup
                     | players -> players |> List.map (Simulate.Seat >> Result.defaultWith failwith)
 
-                do! Simulate.Run BrowserHost.host players (number "seed") (number "pace") None
+                do! Simulate.Run BrowserHost.host players seed pace cacheCapacity
                 say [ "The game is over. Reload the page to play another." ]
             | names, _ ->
-                let! said, seed = Play.Run BrowserHost.host names (number "seed") (number "pace")
+                let! said, dealt = Play.Run BrowserHost.host names seed pace
 
                 say (
                     said
                     @ [
-                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={seed}."
+                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={dealt}."
                         "Reload the page to play another."
                     ]
                 )

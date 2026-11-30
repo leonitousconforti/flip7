@@ -126,6 +126,10 @@ let private view (source: string) (model: Model) : string =
     else
         ""
 
+/// Replays the game a host keeps under a name, following it while it is still
+/// being written. The source is what the status line calls the game, which need
+/// not be its name; the pace is the milliseconds between instants read in, and
+/// the cache capacity how many instants are kept in memory
 let public Run
     (host: Mvu.Host)
     (source: string)
@@ -134,7 +138,7 @@ let public Run
     (cacheCapacity: int option)
     : Async<unit> = async {
     use store =
-        new Flip7.Persistence.TimelineStore(
+        new Persistence.TimelineStore(
             host.Exists game,
             host.Read game,
             ?ingestDelayMilliseconds = Option.map int64 pace,
