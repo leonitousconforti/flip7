@@ -8,3 +8,6 @@ output/
 artifacts/
 
 timelines/
+
+# Compiled from ui/web/scripts
+ui/web/wwwroot/*.js

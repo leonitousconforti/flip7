@@ -3,14 +3,17 @@
 // instant as text. A record is written in one transaction, so an instant is
 // kept whole or not at all.
 
-const database = await new Promise((resolve, reject) => {
+// An instant's key: its game's name and its index in the game
+type InstantKey = [game: string, index: number];
+
+const database = await new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open("flip7", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("instants");
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);
 });
 
-function transact(mode, act) {
+function transact<T>(mode: IDBTransactionMode, act: (instants: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction("instants", mode);
     const request = act(transaction.objectStore("instants"));
@@ -23,16 +26,16 @@ function transact(mode, act) {
 // The names of the games kept, one per line, in order. Keys sort by game and
 // then index, so the cursor visits a game's first key and skips to the next
 // game's
-export function games() {
+export function games(): Promise<string> {
   return new Promise((resolve, reject) => {
-    const names = [];
+    const names: string[] = [];
     const request = database.transaction("instants").objectStore("instants").openKeyCursor();
 
     request.onsuccess = () => {
       const cursor = request.result;
 
       if (cursor) {
-        const [game] = cursor.key;
+        const [game] = cursor.key as InstantKey;
         names.push(game);
         cursor.continue([game, Infinity]);
       } else {
@@ -44,16 +47,19 @@ export function games() {
   });
 }
 
-export async function exists(game, index) {
-  return (await transact("readonly", (instants) => instants.count([game, index]))) > 0;
+export async function exists(game: string, index: number): Promise<boolean> {
+  const key: InstantKey = [game, index];
+  return (await transact("readonly", (instants) => instants.count(key))) > 0;
 }
 
-export async function read(game, index) {
-  const text = await transact("readonly", (instants) => instants.get([game, index]));
+export async function read(game: string, index: number): Promise<string> {
+  const key: InstantKey = [game, index];
+  const text: string | undefined = await transact("readonly", (instants) => instants.get(key));
   if (text === undefined) throw new Error(`${game} keeps no instant ${index}`);
   return text;
 }
 
-export async function keep(game, index, text) {
-  await transact("readwrite", (instants) => instants.put(text, [game, index]));
+export async function keep(game: string, index: number, text: string): Promise<void> {
+  const key: InstantKey = [game, index];
+  await transact("readwrite", (instants) => instants.put(text, key));
 }

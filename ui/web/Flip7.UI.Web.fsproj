@@ -9,6 +9,9 @@
          does, both in the publish itself and in the one the WebAssembly SDK nests
          in it, which clears _IsPublishing -->
     <RunAOTCompilation Condition="'$(_IsPublishing)' == 'true' or '$(WasmBuildingForNestedPublish)' == 'true'">true</RunAOTCompilation>
+    <!-- The package's own step compiles too late for the SDK to serve what it
+         compiled, so CompileScripts below runs its compiler instead -->
+    <TypeScriptCompileBlocked>true</TypeScriptCompileBlocked>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,8 +20,34 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The page's scripts are published compiled, not as their sources -->
+    <Content Remove="scripts/**" />
+    <PageScript Include="scripts/*.ts" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
     <ProjectReference Include="..\web-interop\Flip7.UI.Web.Interop.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The page's scripts are TypeScript, compiled into wwwroot before the SDK
+       gathers the files it serves from there. The package's compiler is a
+       native program for each platform, so no Node is needed -->
+  <Target Name="CompileScripts"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          Inputs="@(PageScript);scripts/_framework/dotnet.d.ts;scripts/tsconfig.json"
+          Outputs="@(PageScript->'wwwroot/%(Filename).js')">
+    <!-- NuGet drops the compiler's execute permission -->
+    <Exec Condition="'$(OS)' != 'Windows_NT'" Command="chmod +x &quot;$(TscExe)&quot;" />
+    <Exec Command="&quot;$(TscExe)&quot; --project scripts" />
+
+    <ItemGroup>
+      <Content Include="@(PageScript->'wwwroot/%(Filename).js')" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

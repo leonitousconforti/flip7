@@ -2,7 +2,21 @@ import { dotnet } from "./_framework/dotnet.js";
 import * as storage from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
-const canvas = document.getElementById("terminal");
+// The functions .NET calls, as ui/web-interop/Page.cs declares them
+interface Page {
+  show(frame: string): void;
+  nextKey(): Promise<string>;
+  games(): Promise<string>;
+  exists(game: string, index: number): Promise<boolean>;
+  read(game: string, index: number): Promise<string>;
+  keep(game: string, index: number, text: string): Promise<void>;
+}
+
+declare global {
+  var flip7: Page;
+}
+
+const canvas = document.getElementById("terminal") as HTMLCanvasElement;
 globalThis.flip7 = { ...createTerminal(canvas), ...storage };
 canvas.focus();
 

@@ -28,10 +28,30 @@ const foreground = "#241623";
 const background = "#f8f8f8";
 const font = "15px ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace";
 
-const plain = { fg: -1, bg: -1, bright: false, dim: false, italic: false, underline: false, inverse: false };
-const blank = { text: " ", style: plain, wide: false };
+// How a cell is drawn, as ANSI codes set it. The colors index the palette, and
+// -1 is the terminal's own
+interface Style {
+  readonly fg: number;
+  readonly bg: number;
+  readonly bright: boolean;
+  readonly dim: boolean;
+  readonly italic: boolean;
+  readonly underline: boolean;
+  readonly inverse: boolean;
+}
 
-function apply(style, code) {
+// A grapheme and its style. A wide one takes the next cell too, which holds
+// no text
+interface Cell {
+  readonly text: string;
+  readonly style: Style;
+  readonly wide: boolean;
+}
+
+const plain: Style = { fg: -1, bg: -1, bright: false, dim: false, italic: false, underline: false, inverse: false };
+const blank: Cell = { text: " ", style: plain, wide: false };
+
+function apply(style: Style, code: number): Style {
   if (code === 0) return plain;
   if (code === 1) return { ...style, bright: true };
   if (code === 2) return { ...style, dim: true };
@@ -49,8 +69,8 @@ const pictographic = /\p{Extended_Pictographic}/u;
 
 // Each row of cells holds a grapheme and its style. An emoji takes two
 // columns, and the second is left empty
-function parse(frame) {
-  const grid = Array.from({ length: rows }, () => Array(columns).fill(blank));
+function parse(frame: string): Cell[][] {
+  const grid = Array.from({ length: rows }, () => Array<Cell>(columns).fill(blank));
 
   frame
     .split("\n")
@@ -86,7 +106,9 @@ function parse(frame) {
 
 // Box drawing is drawn as one pixel lines, up, down, left and right of the
 // middle of a cell, so the lines meet across cells as a font's glyphs need not
-const joins = {
+type Join = readonly [up: boolean, down: boolean, left: boolean, right: boolean];
+
+const joins: { readonly [box: string]: Join | undefined } = {
   "─": [false, false, true, true],
   "│": [true, true, false, false],
   "┌": [false, true, false, true],
@@ -98,9 +120,11 @@ const joins = {
 };
 
 // ConsoleKey and ConsoleModifiers values, and the key character .NET reports
+type Key = [key: number, char: number, modifiers: number];
+
 const shift = 2;
 
-const named = {
+const named: { readonly [name: string]: readonly [key: number, char: number] | undefined } = {
   ArrowLeft: [37, 0],
   ArrowRight: [39, 0],
   ArrowUp: [38, 0],
@@ -114,11 +138,20 @@ const named = {
   Backspace: [8, 8],
 };
 
-const symbols = { " ": 32, "+": 107, "-": 109, "*": 106, "/": 111, ",": 188, ".": 190 };
+const symbols: { readonly [symbol: string]: number | undefined } = {
+  " ": 32,
+  "+": 107,
+  "-": 109,
+  "*": 106,
+  "/": 111,
+  ",": 188,
+  ".": 190,
+};
 
-function keyOf(event) {
-  if (event.key in named) {
-    const [key, char] = named[event.key];
+function keyOf(event: KeyboardEvent): Key | undefined {
+  const name = named[event.key];
+  if (name !== undefined) {
+    const [key, char] = name;
     return [key, char, event.shiftKey ? shift : 0];
   }
 
@@ -131,8 +164,9 @@ function keyOf(event) {
   return [symbols[event.key] ?? 0, char, 0];
 }
 
-export function createTerminal(canvas) {
-  const context = canvas.getContext("2d");
+export function createTerminal(canvas: HTMLCanvasElement) {
+  // Null only for a canvas that already has another kind of context
+  const context = canvas.getContext("2d")!;
   context.font = font;
   const cellWidth = Math.ceil(context.measureText("M").width);
   const cellHeight = 20;
@@ -146,7 +180,7 @@ export function createTerminal(canvas) {
   canvas.style.aspectRatio = `${width} / ${height}`;
   canvas.addEventListener("pointerdown", () => canvas.focus());
 
-  function show(frame) {
+  function show(frame: string): void {
     const grid = parse(frame);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.globalAlpha = 1;
@@ -203,8 +237,8 @@ export function createTerminal(canvas) {
   // Key presses queue here until .NET asks for the next one. Calling into .NET
   // instead would hold the browser's thread until .NET took the key, and .NET
   // refuses to draw a frame while that thread is held
-  const pressed = [];
-  let waiting;
+  const pressed: string[] = [];
+  let waiting: ((key: string) => void) | undefined;
 
   canvas.addEventListener("keydown", (event) => {
     const altGraph = event.getModifierState("AltGraph");
@@ -224,8 +258,9 @@ export function createTerminal(canvas) {
   });
 
   // The next key press: its key, character and modifiers, separated by spaces
-  function nextKey() {
-    if (pressed.length > 0) return Promise.resolve(pressed.shift());
+  function nextKey(): Promise<string> {
+    const key = pressed.shift();
+    if (key !== undefined) return Promise.resolve(key);
     return new Promise((resolve) => (waiting = resolve));
   }
 

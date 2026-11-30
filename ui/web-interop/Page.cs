@@ -5,9 +5,10 @@ using System.Threading.Tasks;
 namespace Flip7.UI.Web;
 
 /// <summary>
-/// The page's terminal (wwwroot/terminal.js) and storage (wwwroot/storage.js),
-/// which main.js puts on globalThis.flip7. They are declared in C# because
-/// only C# runs the generator that writes how each call reaches JavaScript.
+/// The page's terminal (ui/web/scripts/terminal.ts) and storage
+/// (ui/web/scripts/storage.ts), which main.ts puts on globalThis.flip7. They
+/// are declared in C# because only C# runs the generator that writes how each
+/// call reaches JavaScript.
 /// </summary>
 [SupportedOSPlatform("browser")]
 public static partial class Page

@@ -84,3 +84,7 @@ Sage studies the games played in any tab. `?replay` lists them and
 (`dotnet workload install wasm-tools`). The page runs threads, so it has to be
 served with the headers `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`.
+
+The page's scripts are TypeScript, in `ui/web/scripts`. The build compiles them
+into `ui/web/wwwroot` with the compiler the `Microsoft.TypeScript.MSBuild` package
+ships for each platform, so it needs no Node.

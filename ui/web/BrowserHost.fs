@@ -32,7 +32,7 @@ let mutable private listener: Mvu.Key -> unit = ignore
 
 // Asks the page for every key press, one after another for as long as it is
 // open, and hands each to whichever program is listening. The page keeps them
-// until asked rather than calling in (see terminal.js)
+// until asked rather than calling in (see scripts/terminal.ts)
 let private keys =
     lazy
         async {
