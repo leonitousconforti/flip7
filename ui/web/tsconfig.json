@@ -1,22 +1,36 @@
 {
-  "compilerOptions": {
-    "target": "es2022",
-    "module": "es2022",
-    "moduleResolution": "bundler",
-    "lib": ["es2022", "dom", "dom.iterable"],
-    "strict": true,
-    "noEmitOnError": true,
-    "rootDir": ".",
-    "outDir": "wwwroot",
-    // What the scripts import by name, which index.html maps to its files:
-    // .NET's loader, whose types the build copies beside it, and the packages
-    // LibMan restores
-    "paths": {
-      "dotnet": ["./wwwroot/_framework/dotnet.d.ts"],
-      "@xterm/xterm": ["./wwwroot/lib/xterm/typings/xterm.d.ts"],
-      "@xterm/addon-webgl": ["./wwwroot/lib/addon-webgl/typings/addon-webgl.d.ts"],
-      "@xterm/addon-unicode-graphemes": ["./wwwroot/lib/addon-unicode-graphemes/typings/addon-unicode-graphemes.d.ts"]
-    }
-  },
-  "include": ["*.ts"]
+    "compilerOptions": {
+        "target": "es2022",
+        "module": "es2022",
+        "moduleResolution": "bundler",
+        "lib": [
+            "es2022",
+            "dom",
+            "dom.iterable"
+        ],
+        "strict": true,
+        "noEmitOnError": true,
+        "rootDir": ".",
+        "outDir": "wwwroot",
+        // What the scripts import by name, which index.html maps to its files:
+        // .NET's loader, whose types the build copies beside it, and the
+        // packages LibMan restores
+        "paths": {
+            "dotnet": [
+                "./wwwroot/_framework/dotnet.d.ts"
+            ],
+            "@xterm/xterm": [
+                "./wwwroot/lib/xterm/typings/xterm.d.ts"
+            ],
+            "@xterm/addon-webgl": [
+                "./wwwroot/lib/addon-webgl/typings/addon-webgl.d.ts"
+            ],
+            "@xterm/addon-unicode-graphemes": [
+                "./wwwroot/lib/addon-unicode-graphemes/typings/addon-unicode-graphemes.d.ts"
+            ]
+        }
+    },
+    "include": [
+        "*.ts"
+    ]
 }
