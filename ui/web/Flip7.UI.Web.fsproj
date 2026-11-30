@@ -12,6 +12,9 @@
     <!-- The package's own step compiles too late for the SDK to serve what it
          compiled, so CompileScripts below runs its compiler instead -->
     <TypeScriptCompileBlocked>true</TypeScriptCompileBlocked>
+    <!-- Copies the runtime's declarations for dotnet.js, which main.ts imports,
+         into wwwroot/_framework -->
+    <WasmEmitTypeScriptDefinitions>true</WasmEmitTypeScriptDefinitions>
   </PropertyGroup>
 
   <ItemGroup>
@@ -39,7 +42,7 @@
        native program for each platform, so no Node is needed -->
   <Target Name="CompileScripts"
           BeforeTargets="ResolveProjectStaticWebAssets"
-          Inputs="@(PageScript);scripts/_framework/dotnet.d.ts;scripts/tsconfig.json"
+          Inputs="@(PageScript);wwwroot/_framework/dotnet.d.ts;scripts/tsconfig.json"
           Outputs="@(PageScript->'wwwroot/%(Filename).js')">
     <!-- NuGet drops the compiler's execute permission -->
     <Exec Condition="'$(OS)' != 'Windows_NT'" Command="chmod +x &quot;$(TscExe)&quot;" />

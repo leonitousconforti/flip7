@@ -9,5 +9,6 @@ artifacts/
 
 timelines/
 
-# Compiled from ui/web/scripts
+# Compiled from ui/web/scripts, and the runtime's declarations it imports
 ui/web/wwwroot/*.js
+ui/web/wwwroot/_framework/

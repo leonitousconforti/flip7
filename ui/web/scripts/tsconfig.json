@@ -7,7 +7,8 @@
     "strict": true,
     "noEmitOnError": true,
     "rootDir": ".",
-    "outDir": "../wwwroot"
+    "outDir": "../wwwroot",
+    "rootDirs": [".", "../wwwroot"]
   },
-  "include": ["*.ts", "_framework/*.d.ts"]
+  "include": ["*.ts"]
 }
