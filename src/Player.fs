@@ -2,8 +2,8 @@ namespace Flip7
 
 /// <summary>
 /// The floats of strategy and targeting strings, written in the shortest form
-/// that reads back to the same double and read with only a sign, a point and
-/// an exponent allowed, so spaces, thousands separators and hexadecimal are
+/// that reads back to the same double and read with only a sign, a point and an
+/// exponent allowed, so spaces, thousands separators and hexadecimal are
 /// refused.
 /// </summary>
 module private Floats =
@@ -142,14 +142,13 @@ type public Strategy =
 /// written with its names between double quotes, a backslash before any quote
 /// or backslash in them, and Otherwise last, as in TakesSides for "Carol"
 /// against "Bob" otherwise PlaysSpitefully. The numbers of PlaysGreedily are
-/// read strictly. A chain of TakesSides
-/// holds at most three, counting the outermost. Parse refuses a deeper one with
-/// a FormatException, Timeline refuses to seat a player on one with an
-/// ArgumentException where the lineup is written, and Decider.Default, and
-/// Inference's likelihood of an aim, raise InvalidOperationException for one.
-/// ToString still writes any value however deep, since a ToString that throws
-/// breaks debuggers and printing, and what it writes for one too deep does not
-/// parse.
+/// read strictly. A chain of TakesSides holds at most three, counting the
+/// outermost. Parse refuses a deeper one with a FormatException, Timeline
+/// refuses to seat a player on one with an ArgumentException where the lineup
+/// is written, and Decider.Default, and Inference's likelihood of an aim, raise
+/// InvalidOperationException for one. ToString still writes any value however
+/// deep, since a ToString that throws breaks debuggers and printing, and what
+/// it writes for one too deep does not parse.
 /// </summary>
 [<RequireQualifiedAccess>]
 type public Targeting =

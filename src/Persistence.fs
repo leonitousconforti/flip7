@@ -142,24 +142,24 @@ module public Persistence =
     /// <summary>
     /// A view of a timeline as it fills, read through two functions: exists
     /// says whether the instant at an index has been published yet, and read
-    /// reads it. Instants must be published atomically, so once exists finds
-    /// an index its instant is complete and the store can tail the timeline
-    /// for growth. Built on a MailboxProcessor: a single agent owns all of the
+    /// reads it. Instants must be published atomically, so once exists finds an
+    /// index its instant is complete and the store can tail the timeline for
+    /// growth. Built on a MailboxProcessor: a single agent owns all of the
     /// mutable state - the frontier, the seating, the round ends, and the LRU
     /// cache - and every operation arrives as a message, so nothing is locked
     /// because nothing is shared. Ingestion is folded into the same message
     /// loop, but the frontier read runs as its own task that the loop polls: a
     /// slow instant at the frontier never camps on the mailbox, so viewer reads
     /// take precedence over background tailing. Exists is asked from the loop
-    /// itself, so it should answer quickly. Once the game is complete the
-    /// agent stops looking, and only the viewer wakes it. Only lightweight
-    /// metadata is held in memory plus a small cache of recently viewed
-    /// instants: memory stays flat no matter how long the timeline grows, and
-    /// there is no channel to the producer at all - the storage behind exists
-    /// and read is the only source. With emitPlayersInSeatedOrder (off by
-    /// default), every emitted instant lists its players in the seating order
-    /// stored by the TableSeated instant that opens the timeline, rather than
-    /// the stored rotation order. Dispose stops the agent.
+    /// itself, so it should answer quickly. Once the game is complete the agent
+    /// stops looking, and only the viewer wakes it. Only lightweight metadata
+    /// is held in memory plus a small cache of recently viewed instants: memory
+    /// stays flat no matter how long the timeline grows, and there is no
+    /// channel to the producer at all - the storage behind exists and read is
+    /// the only source. With emitPlayersInSeatedOrder (off by default), every
+    /// emitted instant lists its players in the seating order stored by the
+    /// TableSeated instant that opens the timeline, rather than the stored
+    /// rotation order. Dispose stops the agent.
     /// </summary>
     type public TimelineStore
         (
@@ -213,10 +213,9 @@ module public Persistence =
                                     )
                           }
 
-                    // The functions may throw, and the agent must outlive
-                    // them: an exists that throws is asked again at the next
-                    // look, and a read that throws is an instant that cannot
-                    // be read
+                    // The functions may throw, and the agent must outlive them:
+                    // an exists that throws is asked again at the next look,
+                    // and a read that throws is an instant that cannot be read
                     let exists (index: int) : Async<bool> = async {
                         try
                             return! exists index
