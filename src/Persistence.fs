@@ -6,6 +6,7 @@ module public Persistence =
     open System.Diagnostics
     open System.IO
     open System.Threading
+    open System.Threading.Tasks
 
     open FSharp.Control
 
@@ -137,7 +138,6 @@ module public Persistence =
     type private TimelineStoreMessage =
         | Read of index: int * reply: AsyncReplyChannel<Result<Instant, exn>>
         | Snapshot of reply: AsyncReplyChannel<int * bool * int list>
-        | Frontier of found: Result<Instant, exn> option
 
     /// <summary>
     /// A view of a timeline as it fills, read through two functions: exists
@@ -148,9 +148,9 @@ module public Persistence =
     /// mutable state - the frontier, the seating, the round ends, and the LRU
     /// cache - and every operation arrives as a message, so nothing is locked
     /// because nothing is shared. Ingestion is folded into the same message
-    /// loop, but the look at the frontier runs on its own and posts what it
-    /// found back to the loop: a slow instant at the frontier never camps on
-    /// the mailbox, so viewer reads take precedence over background tailing.
+    /// loop, but the look at the frontier runs as its own task that the loop
+    /// polls: a slow instant at the frontier never camps on the mailbox, so
+    /// viewer reads take precedence over background tailing.
     /// Once the game is complete the agent stops looking, and only the viewer
     /// wakes it. Only lightweight metadata is held in memory plus a small cache
     /// of recently viewed instants: memory stays flat no matter how long the
@@ -188,14 +188,13 @@ module public Persistence =
                     let cache = Dictionary<int, LinkedListNode<int * Instant>>(cacheCapacity)
                     let pacer = Stopwatch.StartNew()
 
-                    // The look at the frontier runs on its own so a slow
+                    // The look at the frontier runs as its own task so a slow
                     // instant never camps on the mailbox: scrubbing reads are
                     // served the moment they arrive, and the loop folds the
-                    // frontier in when the look posts what it found. The
-                    // viewer can never request the frontier itself (a cursor
-                    // stays below Count), so nothing ever waits on a look but
-                    // the loop.
-                    let mutable isLooking = false
+                    // frontier in when its look lands. The viewer can never
+                    // request the frontier itself (a cursor stays below
+                    // Count), so nothing ever waits on this task but the loop.
+                    let mutable frontier: Task<Result<Instant, exn> option> option = None
 
                     let mutable count = 0
                     let mutable isComplete = false
@@ -232,19 +231,17 @@ module public Persistence =
                             return Error exn
                     }
 
-                    let look (index: int) : unit =
-                        Async.Start(
-                            async {
-                                let! isPublished = exists index
+                    // What reading the instant at the index found, once it
+                    // has been published
+                    let look (index: int) : Async<Result<Instant, exn> option> = async {
+                        let! isPublished = exists index
 
-                                if isPublished then
-                                    let! instant = read index
-                                    inbox.Post(Frontier(Some instant))
-                                else
-                                    inbox.Post(Frontier None)
-                            },
-                            token
-                        )
+                        if isPublished then
+                            let! instant = read index
+                            return Some instant
+                        else
+                            return None
+                    }
 
                     // An index read before it was ingested is remembered again
                     // when it is, so its old node goes first: left in the list,
@@ -294,10 +291,13 @@ module public Persistence =
                         | Some(Read(index, channel)) ->
                             let! instant = lookup index
                             instant |> Result.map seatPlayers |> channel.Reply
-                        | Some(Frontier found) ->
-                            isLooking <- false
+                        | None -> ()
 
-                            match found with
+                        match frontier with
+                        | Some frontierTask when frontierTask.IsCompletedSuccessfully ->
+                            frontier <- None
+
+                            match frontierTask.Result with
                             | None -> ()
                             | Some(Error _) -> count <- count + 1
                             | Some(Ok instant) ->
@@ -312,12 +312,11 @@ module public Persistence =
                                         isComplete <- true
 
                                 count <- count + 1
-                        | None -> ()
+                        | _ -> ()
 
                         if pacer.ElapsedMilliseconds >= ingestDelayMilliseconds then
-                            if not isLooking && not isComplete then
-                                isLooking <- true
-                                look count
+                            if frontier.IsNone && not isComplete then
+                                frontier <- Some(Async.StartAsTask(look count, cancellationToken = token))
 
                             pacer.Restart()
                 }),
