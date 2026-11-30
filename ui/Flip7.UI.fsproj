@@ -21,4 +21,8 @@
     <ProjectReference Include="..\src\Flip7.fsproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Wcwidth" Version="5.0.2" />
+  </ItemGroup>
+
 </Project>
