@@ -92,3 +92,10 @@ package, whose compiler runs on Node, so building `ui/web` needs `node` on the
 path. The flake's dev shell provides it. The terminal is drawn by xterm.js,
 which the build restores from npm into `ui/web/wwwroot/lib` with LibMan, as
 `ui/web/libman.json` lists.
+
+While working on the page, `dotnet watch --no-hot-reload --project ui/web` serves
+it like `dotnet run` and rebuilds it whenever its F#, its TypeScript or
+`index.html` changes, and the open page reloads itself. F# can't be hot
+reloaded, so every F# change restarts the page anyway, and with hot reload on
+`dotnet watch` would not rebuild for the TypeScript. A reload starts a new game,
+so keep `seed` in the address to deal the same one again.
