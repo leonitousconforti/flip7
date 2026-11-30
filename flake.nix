@@ -20,7 +20,6 @@
             pkgs.nixfmt
             pkgs.dotnetCorePackages.sdk_11_0-bin
             pkgs.knope
-            # Runs the TypeScript compiler when ui/web builds
             pkgs.nodejs-slim
           ];
           DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_11_0-bin}/share/dotnet";
