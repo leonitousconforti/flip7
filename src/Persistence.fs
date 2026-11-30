@@ -148,18 +148,18 @@ module public Persistence =
     /// mutable state - the frontier, the seating, the round ends, and the LRU
     /// cache - and every operation arrives as a message, so nothing is locked
     /// because nothing is shared. Ingestion is folded into the same message
-    /// loop, but the look at the frontier runs as its own task that the loop
-    /// polls: a slow instant at the frontier never camps on the mailbox, so
-    /// viewer reads take precedence over background tailing.
-    /// Once the game is complete the agent stops looking, and only the viewer
-    /// wakes it. Only lightweight metadata is held in memory plus a small cache
-    /// of recently viewed instants: memory stays flat no matter how long the
-    /// timeline grows, and there is no channel to the producer at all - the
-    /// storage behind exists and read is the only source. With
-    /// emitPlayersInSeatedOrder (off by default), every emitted instant lists
-    /// its players in the seating order stored by the TableSeated instant that
-    /// opens the timeline, rather than the stored rotation order. Dispose stops
-    /// the agent.
+    /// loop, but the frontier read runs as its own task that the loop polls: a
+    /// slow instant at the frontier never camps on the mailbox, so viewer reads
+    /// take precedence over background tailing. Exists is asked from the loop
+    /// itself, so it should answer quickly. Once the game is complete the
+    /// agent stops looking, and only the viewer wakes it. Only lightweight
+    /// metadata is held in memory plus a small cache of recently viewed
+    /// instants: memory stays flat no matter how long the timeline grows, and
+    /// there is no channel to the producer at all - the storage behind exists
+    /// and read is the only source. With emitPlayersInSeatedOrder (off by
+    /// default), every emitted instant lists its players in the seating order
+    /// stored by the TableSeated instant that opens the timeline, rather than
+    /// the stored rotation order. Dispose stops the agent.
     /// </summary>
     type public TimelineStore
         (
@@ -174,8 +174,8 @@ module public Persistence =
         let cacheCapacity = defaultArg cacheCapacity 64
         let emitPlayersInSeatedOrder = defaultArg emitPlayersInSeatedOrder false
 
-        // The token is only taken once as the agent may still start a look
-        // with it after Dispose has disposed of the source
+        // The token is only taken once as the agent may still start a read with
+        // it after Dispose has disposed of the source
         let cts = new CancellationTokenSource()
         let token = cts.Token
 
@@ -188,13 +188,13 @@ module public Persistence =
                     let cache = Dictionary<int, LinkedListNode<int * Instant>>(cacheCapacity)
                     let pacer = Stopwatch.StartNew()
 
-                    // The look at the frontier runs as its own task so a slow
-                    // instant never camps on the mailbox: scrubbing reads are
-                    // served the moment they arrive, and the loop folds the
-                    // frontier in when its look lands. The viewer can never
-                    // request the frontier itself (a cursor stays below
-                    // Count), so nothing ever waits on this task but the loop.
-                    let mutable frontier: Task<Result<Instant, exn> option> option = None
+                    // The frontier read runs as its own task so a slow instant
+                    // never camps on the mailbox: scrubbing reads are served
+                    // the moment they arrive, and the loop folds the frontier
+                    // in when its read lands. The viewer can never request the
+                    // frontier itself (a cursor stays below Count), so nothing
+                    // ever waits on this task but the loop.
+                    let mutable frontier: Task<Result<Instant, exn>> option = None
 
                     let mutable count = 0
                     let mutable isComplete = false
@@ -229,18 +229,6 @@ module public Persistence =
                             return! read index
                         with exn ->
                             return Error exn
-                    }
-
-                    // What reading the instant at the index found, once it
-                    // has been published
-                    let look (index: int) : Async<Result<Instant, exn> option> = async {
-                        let! isPublished = exists index
-
-                        if isPublished then
-                            let! instant = read index
-                            return Some instant
-                        else
-                            return None
                     }
 
                     // An index read before it was ingested is remembered again
@@ -298,9 +286,8 @@ module public Persistence =
                             frontier <- None
 
                             match frontierTask.Result with
-                            | None -> ()
-                            | Some(Error _) -> count <- count + 1
-                            | Some(Ok instant) ->
+                            | Error _ -> count <- count + 1
+                            | Ok instant ->
                                 remember count instant
 
                                 if count = 0 && emitPlayersInSeatedOrder then
@@ -316,7 +303,10 @@ module public Persistence =
 
                         if pacer.ElapsedMilliseconds >= ingestDelayMilliseconds then
                             if frontier.IsNone && not isComplete then
-                                frontier <- Some(Async.StartAsTask(look count, cancellationToken = token))
+                                let! isPublished = exists count
+
+                                if isPublished then
+                                    frontier <- Some(Async.StartAsTask(read count, cancellationToken = token))
 
                             pacer.Restart()
                 }),
