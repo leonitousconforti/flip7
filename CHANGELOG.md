@@ -1,4 +1,33 @@
 # Changelog
+## 0.3.0 (2026-11-30)
+
+### Breaking Changes
+
+#### Stop shipping F# sources for Fable
+
+The package no longer carries its F# sources under `fable/`, so Fable can no
+longer compile it. Use the assembly instead, which also runs in a browser on
+.NET's WebAssembly runtime.
+
+### Features
+
+#### Open a `TimelineStore` over any storage
+
+`TimelineStore`'s primary constructor now takes the two functions it reads a
+timeline through: `exists`, whether the instant at an index has been published
+yet, and `read`, which reads it. The directory constructor stays and passes the
+disk versions. The store outlives functions that throw: an `exists` that throws
+is asked again at the next look, and a `read` that throws reports that instant
+as an error.
+
+### Fixes
+
+#### Read a strategy or targeting float with `Double.TryParse` alone
+
+Strategy and targeting strings now also read a float with a leading plus sign,
+such as `+0.5`, and NaN and Infinity in any case, such as `nan`. Everything
+else they refused before is still refused.
+
 ## 0.2.0 (2026-11-28)
 
 ### Breaking Changes
