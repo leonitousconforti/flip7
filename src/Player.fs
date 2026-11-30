@@ -1,46 +1,28 @@
 namespace Flip7
 
-module private Decoding =
-    /// <summary>
-    /// The float a strategy or targeting string holds, read strictly: an
-    /// optional minus sign, ASCII digits with an optional fraction or a
-    /// fraction alone, and an optional exponent, or exactly NaN, Infinity or
-    /// -Infinity. That covers whatever WriteFloat writes, and anything else,
-    /// spaces and other signs included, is None. A number is read by
-    /// Double.TryParse with only a sign, a point and an exponent allowed, once
-    /// a plus sign and any other character are refused, since it reads +1 and
-    /// spellings of NaN and Infinity such as nan as well.
-    /// </summary>
+/// <summary>
+/// The floats of strategy and targeting strings, written in the shortest form
+/// that reads back to the same double and read with only a sign, a point and
+/// an exponent allowed, so spaces, thousands separators and hexadecimal are
+/// refused.
+/// </summary>
+module private Floats =
+    open System.Globalization
+
+    let internal WriteFloat (value: float) : string =
+        value.ToString("R", CultureInfo.InvariantCulture)
+
     let internal ReadFloat (text: string) : float option =
         let styles =
-            System.Globalization.NumberStyles.AllowLeadingSign
-            ||| System.Globalization.NumberStyles.AllowDecimalPoint
-            ||| System.Globalization.NumberStyles.AllowExponent
+            NumberStyles.AllowLeadingSign
+            ||| NumberStyles.AllowDecimalPoint
+            ||| NumberStyles.AllowExponent
 
-        let refused =
-            text.StartsWith '+'
-            || text |> Seq.exists (fun c -> "0123456789.eE+-".IndexOf c < 0)
+        match System.Double.TryParse(text, styles, CultureInfo.InvariantCulture) with
+        | true, value -> Some value
+        | _ -> None
 
-        match text with
-        | "NaN" -> Some System.Double.NaN
-        | "Infinity" -> Some System.Double.PositiveInfinity
-        | "-Infinity" -> Some System.Double.NegativeInfinity
-        | _ when refused -> None
-        | _ ->
-            match System.Double.TryParse(text, styles, System.Globalization.CultureInfo.InvariantCulture) with
-            | true, value -> Some value
-            | _ -> None
-
-module private Encoding =
-    /// <summary>
-    /// A float as a strategy or targeting string writes it, in the shortest
-    /// form, as ToString("R") does.
-    /// </summary>
-    let internal WriteFloat (value: float) : string =
-        value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
-
-open Decoding
-open Encoding
+open Floats
 
 /// <summary>
 /// A strategy decides whether a player hits or stands. Strategies are
