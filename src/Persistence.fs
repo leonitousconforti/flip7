@@ -414,9 +414,9 @@ module public Persistence =
         let public Serialize (instant: Instant) : string =
             let json = Json.Nodes.JsonObject()
             json["event"] <- instant.Event |> Event.Serialize |> lines
-            json["players"] <- instant.Players |> List.toArray |> Array.map playerNode |> Json.Nodes.JsonArray
             json["deck"] <- instant.Deck |> Deck.Serialize |> lines
             json["discards"] <- instant.Discards |> Deck.Serialize |> lines
+            json["players"] <- instant.Players |> List.toArray |> Array.map playerNode |> Json.Nodes.JsonArray
             json.ToJsonString()
 
         /// <summary>
@@ -428,10 +428,10 @@ module public Persistence =
 
             {
                 Event = instant.GetProperty "event" |> linesOf |> Event.Deserialize
+                Deck = instant.GetProperty "deck" |> linesOf |> Deck.Deserialize
+                Discards = instant.GetProperty "discards" |> linesOf |> Deck.Deserialize
                 Players =
                     instant.GetProperty("players").EnumerateArray()
                     |> Seq.map playerOf
                     |> List.ofSeq
-                Deck = instant.GetProperty "deck" |> linesOf |> Deck.Deserialize
-                Discards = instant.GetProperty "discards" |> linesOf |> Deck.Deserialize
             }
