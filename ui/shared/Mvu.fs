@@ -96,9 +96,10 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
             else
                 program.Effects model model' |> List.iter execute
 
-                if msg = program.Tick && Some(program.ViewKey model') <> viewed then
-                    host.Show(program.View model')
-                    return! loop model' (Some(program.ViewKey model'))
+                let viewKey = model' |> program.ViewKey |> Some
+                if msg = program.Tick && viewKey <> viewed then
+                    model' |> program.View |> host.Show
+                    return! loop model' viewKey
                 else
                     return! loop model' viewed
         }
