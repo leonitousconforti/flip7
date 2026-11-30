@@ -3,17 +3,17 @@
   "defaultProvider": "jsdelivr",
   "libraries": [
     {
-      "library": "@xterm/xterm@6.0.0",
+      "library": "@xterm/xterm@6.1.0-beta.340",
       "destination": "wwwroot/lib/xterm",
       "files": ["lib/xterm.mjs", "css/xterm.css", "typings/xterm.d.ts"]
     },
     {
-      "library": "@xterm/addon-webgl@0.19.0",
+      "library": "@xterm/addon-webgl@0.20.0-beta.333",
       "destination": "wwwroot/lib/addon-webgl",
       "files": ["lib/addon-webgl.mjs", "typings/addon-webgl.d.ts"]
     },
     {
-      "library": "@xterm/addon-unicode-graphemes@0.4.0",
+      "library": "@xterm/addon-unicode-graphemes@0.5.0-beta.334",
       "destination": "wwwroot/lib/addon-unicode-graphemes",
       "files": ["lib/addon-unicode-graphemes.mjs", "typings/addon-unicode-graphemes.d.ts"]
     }
