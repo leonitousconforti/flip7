@@ -32,8 +32,8 @@ public static partial class Page
     public static partial Task<bool> Exists(string game, int index);
 
     /// <summary>
-    /// The instant at an index of a game, as JSON: the files Persistence
-    /// writes it as, each name with its lines.
+    /// The instant at an index of a game, as JSON: the files Persistence writes
+    /// it as, each name with its lines.
     /// </summary>
     [JSImport("globalThis.flip7.read")]
     public static partial Task<string> Read(string game, int index);
