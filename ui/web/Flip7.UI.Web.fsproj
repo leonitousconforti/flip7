@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
+    <ProjectReference Include="..\web-interop\Flip7.UI.Web.Interop.csproj" />
   </ItemGroup>
 
 </Project>

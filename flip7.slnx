@@ -9,5 +9,6 @@
     <Project Path="ui/Flip7.UI.fsproj" />
     <Project Path="ui/terminal/Flip7.UI.Terminal.fsproj" />
     <Project Path="ui/web/Flip7.UI.Web.fsproj" />
+    <Project Path="ui/web-interop/Flip7.UI.Web.Interop.csproj" />
   </Folder>
 </Solution>
