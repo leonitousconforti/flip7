@@ -124,7 +124,13 @@ let private view (source: string) (model: Model) : string =
     else
         ""
 
-let public Run (source: string) (directory: string) (pace: int option) (cacheCapacity: int option) : Async<unit> = async {
+let public Run
+    (host: Mvu.Host)
+    (source: string)
+    (directory: string)
+    (pace: int option)
+    (cacheCapacity: int option)
+    : Async<unit> = async {
     let ingestDelayMilliseconds = pace |> Option.map int64
 
     use store =
@@ -151,7 +157,7 @@ let public Run (source: string) (directory: string) (pace: int option) (cacheCap
             |> Async.Start
 
     do!
-        Mvu.run {
+        Mvu.run host {
             Init = Model.Init
             Update = update
             Effects = effects

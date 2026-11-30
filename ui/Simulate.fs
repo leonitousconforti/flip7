@@ -7,6 +7,7 @@ open FSharp.Control
 open Flip7
 
 let public Run
+    (host: Mvu.Host)
     (players: (string * Strategy * Targeting) list)
     (seed: int option)
     (pace: int option)
@@ -35,7 +36,7 @@ let public Run
         |> AsyncSeq.iter ignore
         |> Async.StartChild
 
-    do! Replay.Run replayName directory pace cacheCapacity
+    do! Replay.Run host replayName directory pace cacheCapacity
     cancellation.Cancel()
     do! producer
 }

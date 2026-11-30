@@ -113,7 +113,7 @@ let private seated (seating: string list option) (players: Player list) : Player
         seating
         |> List.choose (fun name -> players |> List.tryFind (fun player -> player.Name = name))
 
-let public Key (key: ConsoleKeyInfo) (editor: Model) : Outcome =
+let public Key (key: Mvu.Key) (editor: Model) : Outcome =
     let names =
         editor.Active @ editor.Finished
         |> seated editor.Seating
