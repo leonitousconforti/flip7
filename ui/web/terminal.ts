@@ -119,8 +119,13 @@ const joins: { readonly [box: string]: Join | undefined } = {
   "┤": [true, true, true, false],
 };
 
-// ConsoleKey and ConsoleModifiers values, and the key character .NET reports
-type Key = [key: number, char: number, modifiers: number];
+// A key press as .NET reports one: its ConsoleKey, key character and
+// ConsoleModifiers
+interface Key {
+  key: number;
+  char: number;
+  modifiers: number;
+}
 
 const shift = 2;
 
@@ -152,16 +157,16 @@ function keyOf(event: KeyboardEvent): Key | undefined {
   const name = named[event.key];
   if (name !== undefined) {
     const [key, char] = name;
-    return [key, char, event.shiftKey ? shift : 0];
+    return { key, char, modifiers: event.shiftKey ? shift : 0 };
   }
 
   if (event.key.length !== 1) return undefined;
 
   const char = event.key.charCodeAt(0);
-  if (event.key >= "a" && event.key <= "z") return [char - 32, char, 0];
-  if (event.key >= "A" && event.key <= "Z") return [char, char, shift];
-  if (event.key >= "0" && event.key <= "9") return [char, char, 0];
-  return [symbols[event.key] ?? 0, char, 0];
+  if (event.key >= "a" && event.key <= "z") return { key: char - 32, char, modifiers: 0 };
+  if (event.key >= "A" && event.key <= "Z") return { key: char, char, modifiers: shift };
+  if (event.key >= "0" && event.key <= "9") return { key: char, char, modifiers: 0 };
+  return { key: symbols[event.key] ?? 0, char, modifiers: 0 };
 }
 
 export function createTerminal(canvas: HTMLCanvasElement) {
@@ -250,14 +255,14 @@ export function createTerminal(canvas: HTMLCanvasElement) {
 
     event.preventDefault();
     if (waiting) {
-      waiting(key.join(" "));
+      waiting(JSON.stringify(key));
       waiting = undefined;
     } else {
-      pressed.push(key.join(" "));
+      pressed.push(JSON.stringify(key));
     }
   });
 
-  // The next key press: its key, character and modifiers, separated by spaces
+  // The next key press, as a Key in JSON
   function nextKey(): Promise<string> {
     const key = pressed.shift();
     if (key !== undefined) return Promise.resolve(key);

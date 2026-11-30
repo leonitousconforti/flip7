@@ -17,13 +17,13 @@ public static partial class Page
     public static partial void Show(string frame);
 
     /// <summary>
-    /// The next key press: its key, character and modifiers, separated by
-    /// spaces.
+    /// The next key press, as JSON: its <c>key</c>, <c>char</c> and
+    /// <c>modifiers</c>.
     /// </summary>
     [JSImport("globalThis.flip7.nextKey")]
     public static partial Task<string> NextKey();
 
-    /// <summary>The names of the games kept, one per line.</summary>
+    /// <summary>The names of the games kept, as a JSON array.</summary>
     [JSImport("globalThis.flip7.games")]
     public static partial Task<string> Games();
 
@@ -31,11 +31,14 @@ public static partial class Page
     [JSImport("globalThis.flip7.exists")]
     public static partial Task<bool> Exists(string game, int index);
 
-    /// <summary>The instant at an index of a game, as one text.</summary>
+    /// <summary>
+    /// The instant at an index of a game, as JSON: the files Persistence
+    /// writes it as, each name with its lines.
+    /// </summary>
     [JSImport("globalThis.flip7.read")]
     public static partial Task<string> Read(string game, int index);
 
-    /// <summary>Keeps the instant at an index of a game, as one text.</summary>
+    /// <summary>Keeps the instant at an index of a game, as JSON.</summary>
     [JSImport("globalThis.flip7.keep")]
-    public static partial Task Keep(string game, int index, string text);
+    public static partial Task Keep(string game, int index, string json);
 }

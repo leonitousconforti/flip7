@@ -9,7 +9,7 @@ interface Page {
   games(): Promise<string>;
   exists(game: string, index: number): Promise<boolean>;
   read(game: string, index: number): Promise<string>;
-  keep(game: string, index: number, text: string): Promise<void>;
+  keep(game: string, index: number, json: string): Promise<void>;
 }
 
 declare global {

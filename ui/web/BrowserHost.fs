@@ -2,6 +2,8 @@ module public BrowserHost
 
 open System
 open System.IO
+open System.Text.Json
+open System.Text.Json.Nodes
 
 open FSharp.Control
 
@@ -10,43 +12,39 @@ open Flip7.UI.Web
 
 // .NET in the browser has a file system in memory, so an instant is written
 // there by Persistence just as the terminal app writes one to disk, and the
-// page keeps those files as one text: each file's name and number of lines,
-// then its lines
-let private textOf (instant: Instant) : Async<string> = async {
+// page keeps those files as JSON: each file's name with its lines
+let private jsonOf (instant: Instant) : Async<string> = async {
     let directory = Path.Join(Path.GetTempPath(), Path.GetRandomFileName())
 
     try
         let! _ = Persistence.WriteInstantAsync directory instant
+        let files = JsonObject()
 
-        return
-            Directory.GetFiles directory
-            |> Array.sort
-            |> Array.collect (fun file ->
-                let lines = File.ReadAllLines file
-                Array.append [| $"{Path.GetFileName file} {lines.Length}" |] lines
-            )
-            |> String.concat "\n"
+        for file in Directory.GetFiles directory |> Array.sort do
+            files[Path.GetFileName file] <-
+                JsonArray(
+                    File.ReadAllLines file
+                    |> Array.map (fun line -> JsonValue.Create line :> JsonNode)
+                )
+
+        return files.ToJsonString()
     finally
         Directory.Delete(directory, true)
 }
 
-let private instantOf (text: string) : Async<Result<Instant, exn>> = async {
+let private instantOf (json: string) : Async<Result<Instant, exn>> = async {
     let directory =
         Directory.CreateDirectory(Path.Join(Path.GetTempPath(), Path.GetRandomFileName()))
-    let lines = text.Split '\n'
-
-    let rec write (at: int) =
-        if at < lines.Length then
-            let space = lines[at].LastIndexOf ' '
-            let count = int (lines[at].Substring(space + 1))
-            File.WriteAllLines(
-                Path.Join(directory.FullName, lines[at].Substring(0, space)),
-                lines[at + 1 .. at + count]
-            )
-            write (at + 1 + count)
 
     try
-        write 0
+        use files = JsonDocument.Parse json
+
+        for file in files.RootElement.EnumerateObject() do
+            File.WriteAllLines(
+                Path.Join(directory.FullName, file.Name),
+                [| for line in file.Value.EnumerateArray() -> line.GetString() |]
+            )
+
         return! Persistence.ReadInstantAsync directory.FullName
     finally
         directory.Delete true
@@ -62,12 +60,14 @@ let private keys =
         async {
             while true do
                 let! pressed = Page.NextKey() |> Async.AwaitTask
-                let values = pressed.Split ' ' |> Array.map int
+                use key = JsonDocument.Parse pressed
+                let value (name: string) =
+                    key.RootElement.GetProperty(name).GetInt32()
 
                 listener {
-                    Key = enum values[0]
-                    KeyChar = char values[1]
-                    Modifiers = enum values[2]
+                    Key = enum (value "key")
+                    KeyChar = char (value "char")
+                    Modifiers = enum (value "modifiers")
                 }
         }
         |> Async.Start
@@ -86,15 +86,16 @@ let public host: Mvu.Host = {
                     member _.Dispose() = listener <- ignore
             }
     Games = async {
-        let! names = Page.Games() |> Async.AwaitTask
-        return names.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+        let! json = Page.Games() |> Async.AwaitTask
+        use names = JsonDocument.Parse json
+        return [ for name in names.RootElement.EnumerateArray() -> name.GetString() ]
     }
     Exists = fun game index -> Page.Exists(game, index) |> Async.AwaitTask
     Read =
         fun game index -> async {
             try
-                let! text = Page.Read(game, index) |> Async.AwaitTask
-                return! instantOf text
+                let! json = Page.Read(game, index) |> Async.AwaitTask
+                return! instantOf json
             with error ->
                 return Error error
         }
@@ -102,8 +103,8 @@ let public host: Mvu.Host = {
         fun game index timeline ->
             timeline
             |> AsyncSeq.mapiAsync (fun offset instant -> async {
-                let! text = textOf instant
-                do! Page.Keep(game, index + int offset, text) |> Async.AwaitTask
+                let! json = jsonOf instant
+                do! Page.Keep(game, index + int offset, json) |> Async.AwaitTask
                 return instant
             })
 }
