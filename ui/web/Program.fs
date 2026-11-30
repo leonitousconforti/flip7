@@ -13,30 +13,6 @@ let private lineup = [
     "Dave", Strategy.HitUntilScore 25u, Targeting.PlaysGreedily(0.8, 0.2)
 ]
 
-// A player as the terminal app takes one: a name, optionally with a strategy
-// and then a targeting policy after commas
-let private player (text: string) : string * Strategy * Targeting =
-    let parts = text.Split ','
-
-    let strategy =
-        match parts with
-        | [| _ |] -> Strategy.Random
-        | _ ->
-            match Strategy.TryParse parts[1] with
-            | Some strategy -> strategy
-            | None -> raise (ArgumentException $"invalid strategy for {parts[0]}: {parts[1]}")
-
-    let targeting =
-        match parts with
-        | [| _ |]
-        | [| _; _ |] -> Targeting.ChoosesRandomly
-        | _ ->
-            match Targeting.TryParse parts[2] with
-            | Some targeting -> targeting
-            | None -> raise (ArgumentException $"invalid targeting for {parts[0]}: {parts[2]}")
-
-    parts[0], strategy, targeting
-
 // What is said once a game is off the screen, in lines that fit the page's 80
 // columns
 let private say (lines: string list) : unit =
@@ -68,16 +44,11 @@ let main args =
     ThreadPool.SetMinThreads(threads, threads) |> ignore
     ThreadPool.SetMaxThreads(threads, threads) |> ignore
 
+    // The address's parameters, decoded by the page: each name, then its value
     let query =
-        (Array.tryHead args |> Option.defaultValue "").TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
-        |> Array.map (fun pair ->
-            let name, value =
-                match pair.IndexOf '=' with
-                | -1 -> pair, ""
-                | at -> pair.Substring(0, at), pair.Substring(at + 1)
-
-            name, Uri.UnescapeDataString(value.Replace('+', ' '))
-        )
+        args
+        |> Array.chunkBySize 2
+        |> Array.map (fun pair -> pair[0], pair[1])
         |> List.ofArray
 
     let values (name: string) =
@@ -110,13 +81,20 @@ let main args =
                 let players =
                     match values "player" with
                     | [] -> lineup
-                    | players -> players |> List.map player
+                    | players -> players |> List.map (Simulate.Seat >> Result.defaultWith failwith)
 
                 do! Simulate.Run BrowserHost.host players (number "seed") (number "pace") None
                 say [ "The game is over. Reload the page to play another." ]
             | names, _ ->
-                let! said = Play.Run BrowserHost.host names (number "seed") (number "pace")
-                say (said @ [ "Reload the page to play another." ])
+                let! said, seed = Play.Run BrowserHost.host names (number "seed") (number "pace")
+
+                say (
+                    said
+                    @ [
+                        $"To deal this lineup and its first cards again, keep the same play names in the address and set seed={seed}."
+                        "Reload the page to play another."
+                    ]
+                )
         with error ->
             say [ error.Message ]
     }

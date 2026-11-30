@@ -403,13 +403,14 @@ let private view (game: string) (model: Model) : string =
             RenderPlay round instant prompting aimedAt footer
 
 // Plays a game on a host, returning what to say once the game is off the
-// screen, since anything shown while the game is on screen is drawn over
+// screen, since anything shown while the game is on screen is drawn over, and
+// the seed it dealt, so that each app can say how to deal the game again
 let public Run
     (host: Mvu.Host)
     (humanNamesAsGiven: string list)
     (seed: int option)
     (pace: int option)
-    : Async<string list> = async {
+    : Async<string list * int> = async {
     // A name is shown padded to its column, so spaces around it cannot be seen
     // and only the name inside them is kept, and names that differ only in case
     // look alike at the table, so they count as one name
@@ -417,7 +418,7 @@ let public Run
     let folded (name: string) = name.ToUpperInvariant()
 
     if humanNames.Length < 1 || humanNames.Length > 5 then
-        raise (ArgumentException "Please provide one to five player names as command-line arguments.")
+        raise (ArgumentException "Please name one to five players.")
     if humanNames |> List.exists String.IsNullOrWhiteSpace then
         raise (ArgumentException "Player names must not be empty.")
     if humanNames |> List.distinctBy folded |> List.length <> humanNames.Length then
@@ -443,10 +444,10 @@ let public Run
     // humans fill has no Sage
     let sageSeated = humanNames.Length < playerSlots
 
-    // A seed is drawn even when none is given, so that it can be printed for
-    // --seed to deal the game again. The lineup is shuffled on a Random of its
-    // own, because Sage can only work out the seed of a Random that has drawn
-    // nothing by the time the table is seated
+    // A seed is drawn even when none is given, so that the game can be dealt
+    // again from what is said at the end. The lineup is shuffled on a Random of
+    // its own, because Sage can only work out the seed of a Random that has
+    // drawn nothing by the time the table is seated
     let seed = seed |> Option.defaultWith (fun () -> Random.Shared.Next())
     let random = Random(seed)
     let shuffler = Random(seed)
@@ -739,7 +740,7 @@ let public Run
 
     // Sage follows the game only through its seat's questions, so it reads
     // everyone by what they did up to the last of them
-    return [
+    let said = [
         match sage with
         | None -> ()
         | Some sage ->
@@ -766,7 +767,7 @@ let public Run
                     | None -> read
                 | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
                 | None, None -> $"Sage never saw {name} decide"
-
-        $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
     ]
+
+    return said, seed
 }
