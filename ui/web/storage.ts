@@ -1,19 +1,18 @@
 // The games kept in the browser's IndexedDB, which every tab of the site
 // shares: a record per instant, under its game's name and index, holding the
-// files Persistence writes the instant as. A record is written in one
-// transaction, so an instant is kept whole or not at all. Instants travel to
-// and from .NET as JSON.
+// instant as BrowserPersistence.fs writes it in JSON. A record is written in
+// one transaction, so an instant is kept whole or not at all.
 
 // An instant's key: its game's name and its index in the game
 type InstantKey = [game: string, index: number];
 
-// An instant as the files Persistence writes it as, each name with its lines
-type Instant = { [file: string]: string[] };
+// An instant, parsed from the JSON BrowserPersistence.fs writes
+type Instant = { [field: string]: unknown };
 
 const database = await new Promise<IDBDatabase>((resolve, reject) => {
-  const request = indexedDB.open("flip7", 2);
+  const request = indexedDB.open("flip7", 3);
 
-  // Version 1 kept each instant as text in a format of its own. Its games are
+  // Earlier versions kept instants in shapes of their own, so their games are
   // dropped rather than read
   request.onupgradeneeded = () => {
     const opened = request.result;
