@@ -12,6 +12,9 @@
     <!-- Copies the runtime's declarations for dotnet.js, which main.ts imports,
          into wwwroot/_framework -->
     <WasmEmitTypeScriptDefinitions>true</WasmEmitTypeScriptDefinitions>
+    <!-- The page is in English, so the messages FSharp.Core translates into
+         other languages are left out -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>

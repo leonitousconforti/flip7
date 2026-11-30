@@ -25,6 +25,18 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      # Published first, from a clean checkout: compiling ahead of time over what
+      # a Release build of ui/web left behind produced a page that died as it
+      # started. The zip holds the page's files, with the .br and .gz copies
+      # hosts that compress can serve, for any host that sends the
+      # Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers
+      - name: Publish the web app
+        run: |
+          dotnet workload install wasm-tools
+          dotnet publish ui/web -c Release -o "$RUNNER_TEMP/web"
+          mkdir -p artifacts
+          (cd "$RUNNER_TEMP/web/wwwroot" && zip -r "$GITHUB_WORKSPACE/artifacts/flip7-web.zip" .)
+
       - run: dotnet build -c Release
       - run: dotnet test --no-build -c Release
       - run: dotnet pack --no-build -c Release -o artifacts
