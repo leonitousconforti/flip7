@@ -35,6 +35,5 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: '11.0.x'
-      # Compiling ahead of time is the one step that needs the workload
       - run: dotnet workload install wasm-tools
       - run: dotnet publish ui/web -c Release
