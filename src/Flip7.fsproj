@@ -21,8 +21,6 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
-    <!-- Fable compiles a package from its F# sources rather than its assembly -->
-    <Content Include="*.fsproj;**\*.fs" Exclude="obj\**;bin\**" PackagePath="fable\" />
   </ItemGroup>
 
   <ItemGroup>
@@ -35,19 +33,19 @@
     <Compile Include="Hand.fs" />
     <Compile Include="Deck.fs" />
     <Compile Include="Simulation.fs" />
-    <Compile Include="Lookahead.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
+    <Compile Include="Lookahead.fs" />
     <Compile Include="Player.fs" />
     <Compile Include="Instant.fs" />
     <Compile Include="Strategy.fs" />
     <Compile Include="Timeline.fs" />
-    <Compile Include="Persistence.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
+    <Compile Include="Persistence.fs" />
     <Compile Include="Observation.fs" />
     <Compile Include="Inference.fs" />
-    <Compile Include="Sage/KnuthSubtractiveGenerator.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
-    <Compile Include="Sage/Interpreter.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
-    <Compile Include="Sage/Oracle.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
-    <Compile Include="Sage/Solver.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
-    <Compile Include="Sage/Sage.fs" Condition="'$(FABLE_COMPILER)' != 'true'" />
+    <Compile Include="Sage/KnuthSubtractiveGenerator.fs" />
+    <Compile Include="Sage/Interpreter.fs" />
+    <Compile Include="Sage/Oracle.fs" />
+    <Compile Include="Sage/Solver.fs" />
+    <Compile Include="Sage/Sage.fs" />
   </ItemGroup>
 
   <ItemGroup>
