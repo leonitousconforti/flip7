@@ -70,8 +70,8 @@ let private columns (character: string) : int =
 let public visualLength (text: string) : int =
     let characters =
         System.Globalization.StringInfo.GetTextElementEnumerator(stripAnsi text)
-    let mutable width = 0
 
+    let mutable width = 0
     while characters.MoveNext() do
         width <- width + columns (characters.GetTextElement())
 
