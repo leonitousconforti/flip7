@@ -228,7 +228,7 @@ let public Fork (random: Random) (decide: Strategy.Decider) (history: Instant se
                 (splice.Deck, splice.Discards)
     }
 
-let public RenderHelp () : unit =
+let public RenderHelp () : string =
     let rule = String.replicate 80 "─"
 
     let entry (keysText: string) (description: string) =
@@ -236,8 +236,6 @@ let public RenderHelp () : unit =
 
     let section (title: string) (annotation: string) =
         styled [ Ansi.Bright ] $" {title}" + styled [ Ansi.Dim ] $"  - {annotation}"
-
-    Console.Clear()
 
     [
         rule
@@ -266,11 +264,8 @@ let public RenderHelp () : unit =
         "[any key] back to the editor" |> centered 80 |> styled [ Ansi.Dim; Ansi.Cyan ]
     ]
     |> String.concat "\n"
-    |> printf "%s"
 
-let public Render (editor: Model) : unit =
-    Console.Clear()
-
+let public Render (editor: Model) : string =
     let cursorCard =
         match editor.Cursor with
         | Choice1Of2 card -> Some card

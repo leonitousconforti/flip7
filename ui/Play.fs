@@ -376,13 +376,13 @@ let private aimFooter (aim: Aim) (choice: Player) : string =
     |> centered width
     |> styled [ Ansi.Bright ]
 
-let private view (directory: string) (model: Model) : unit =
+let private view (directory: string) (model: Model) : string =
     match model.Editor with
     | Some editor when editor.Help -> Editor.RenderHelp()
     | Some editor -> Editor.Render editor
     | None ->
         match model.Frame with
-        | None -> ()
+        | None -> ""
         | Some(Error error) -> RenderError directory model.Snapshot model.Cursor error
         | Some(Ok instant) ->
             let _, _, roundEnds = model.Snapshot

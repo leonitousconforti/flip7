@@ -8,17 +8,6 @@ let private playerSlots = 5
 let private barWidth = width - 2
 let private spinner = [| "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" |]
 
-/// Pads a string to the full width of the console, so that overwriting in place
-/// erases the previous frame instead of leaving remnants behind.
-let private padded (s: string) : string =
-    s + String.replicate (max 0 (width - visualLength s)) " "
-
-/// Pads every physical line of a (possibly multi-line) string to the full
-/// width, so that overwriting in place erases the previous frame even on the
-/// blank lines a multi-line block would otherwise leave uncleared.
-let private paddedLines (s: string) : string =
-    s.Split('\n') |> Array.map padded |> String.concat "\n"
-
 /// How scared a player should be of busting.
 let private bustEmoji (probabilityToBust: float) : string =
     if probabilityToBust >= 50.0 then "😵"
@@ -102,8 +91,7 @@ let public playerRow
     |> fun (top, mid, bot) ->
         let styles = if dimmed then [ Ansi.Dim; Ansi.Italic ] else []
         styled styles top, styled styles mid, styled styles bot
-    |> fun (top, mid, bot) -> [ padded top; padded mid; padded bot ]
-    |> String.concat "\n"
+    |> fun (top, mid, bot) -> String.concat "\n" [ top; mid; bot ]
 
 let public playerRows (prompting: string option) (aiming: string option) (instant: Instant) : string list =
     let actor = instant.Event.Actor()
@@ -133,31 +121,21 @@ let public playerRows (prompting: string option) (aiming: string option) (instan
         playerRow probabilityToBust highlighted dimmed annotation player
     )
 
-let public Frame (status: string) (caption: string) (content: string list) (bottom: string) (footer: string) : unit =
+let public Frame (status: string) (caption: string) (content: string list) (bottom: string) (footer: string) : string =
     let rule = String.replicate width "─"
 
-    System.Console.SetCursorPosition(0, 0)
-    printfn "%s" (padded rule)
-    printfn "%s" (paddedLines status)
-    printfn "%s" (paddedLines caption)
-    printfn "%s" (padded rule)
-
-    for rows in content do
-        printfn "%s" (paddedLines rows)
-
-    for _ in 1 .. (playerSlots - List.length content) * 3 do
-        printfn "%s" (padded "")
-
-    printfn "%s" (padded rule)
-    printfn "%s" (paddedLines bottom)
-    printf "%s" (paddedLines footer)
+    [ rule; status; caption; rule ]
+    @ content
+    @ List.replicate (max 0 (playerSlots - List.length content) * 3) ""
+    @ [ rule; bottom; footer ]
+    |> String.concat "\n"
 
 let public RenderTable
     (source: string)
     ((count, isComplete, roundEnds): int * bool * int list)
     (cursor: int)
     (instant: Instant)
-    : unit =
+    : string =
     let round = Persistence.TimelineStore.RoundOf roundEnds cursor
     let knownRounds = Persistence.TimelineStore.RoundOf roundEnds (count - 1)
     let growing = if isComplete then "" else "+"
@@ -191,7 +169,7 @@ let public RenderError
     ((count, _isComplete, roundEnds): int * bool * int list)
     (cursor: int)
     (error: exn)
-    : unit =
+    : string =
     let status = statusLine $"replay: {source}" $"instant {cursor + 1}/{count}"
     let caption =
         $"could not read instant {cursor + 1} - {error.Message}"
@@ -212,7 +190,7 @@ let public RenderLoading
     ((count, _isComplete, roundEnds): int * bool * int list)
     (cursor: int)
     (spin: int)
-    : unit =
+    : string =
     let status = statusLine $"replay: {source}" $"instant {cursor + 1}/{count}"
     let caption =
         $"{spinner[spin % spinner.Length]} loading instant {cursor + 1}"
@@ -234,10 +212,10 @@ let public RenderPlay
     (prompting: string option)
     (aiming: string option)
     (footer: string)
-    : unit =
+    : string =
     let status = statusLine "play: first to 200pts wins" $"round {round}"
     let captionStyle = captionStyle instant.Event
     let caption = string instant.Event |> centered width |> styled captionStyle
     let content = playerRows prompting aiming instant
-    let bottom = "\n\n\n"
+    let bottom = "\n\n"
     Frame status caption content bottom footer

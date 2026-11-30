@@ -34,7 +34,7 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     Subscribe: ('msg -> unit) -> 'sub
     /// What the screen is a function of: rendered only when this changes
     ViewKey: 'model -> 'key
-    View: 'model -> unit
+    View: 'model -> string
     /// True once the program is finished
     Quit: 'model -> bool
     /// Turns a key press into a message
@@ -42,6 +42,18 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     /// The heartbeat message
     Tick: 'msg
 }
+
+/// Draws a frame over the one before: from the top left corner, every one of
+/// the 24 rows padded to the 80 columns, so nothing of the last frame remains,
+/// in a single write
+let private show (frame: string) : unit =
+    let lines = frame.Split '\n'
+    Console.SetCursorPosition(0, 0)
+
+    List.init 24 (fun row -> if row < lines.Length then lines[row] else "")
+    |> List.map (fun line -> line + String.replicate (max 0 (80 - visualLength line)) " ")
+    |> String.concat "\n"
+    |> Console.Write
 
 /// Runs a program to completion, returning the subscription's handle: a
 /// mailbox serializes every message into Update, the message sources are a
@@ -65,7 +77,7 @@ let public run (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'su
                 program.Effects model model' |> List.iter execute
 
                 if msg = program.Tick && Some(program.ViewKey model') <> viewed then
-                    program.View model'
+                    show (program.View model')
                     return! loop model' (Some(program.ViewKey model'))
                 else
                     return! loop model' viewed

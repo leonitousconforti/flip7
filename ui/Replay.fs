@@ -113,7 +113,7 @@ let private viewKey (model: Model) =
     let loading = count > 0 && model.Frame.IsNone
     model.Cursor, model.Snapshot, model.Frame, (if loading then spin () else 0)
 
-let private view (source: string) (model: Model) : unit =
+let private view (source: string) (model: Model) : string =
     let count, _, _ = model.Snapshot
 
     if count > 0 then
@@ -121,6 +121,8 @@ let private view (source: string) (model: Model) : unit =
         | Some(Ok instant) -> RenderTable source model.Snapshot model.Cursor instant
         | Some(Error error) -> RenderError source model.Snapshot model.Cursor error
         | None -> RenderLoading source model.Snapshot model.Cursor (spin ())
+    else
+        ""
 
 let public Run (source: string) (directory: string) (pace: int option) (cacheCapacity: int option) : Async<unit> = async {
     let ingestDelayMilliseconds = pace |> Option.map int64
