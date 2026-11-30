@@ -3,6 +3,8 @@ module public Mvu
 open System
 open System.Threading.Tasks
 
+open Flip7
+
 /// How often the heartbeat fires: the render cadence, and the tempo every
 /// polling behavior is measured in.
 let public pollMilliseconds = 30
@@ -15,13 +17,23 @@ type public Key = {
     Modifiers: ConsoleModifiers
 }
 
-/// Where a program runs: the screen it draws on and the keys it reads
+/// Where a program runs: the screen it draws on, the keys it reads, and where
+/// it keeps the games played, each under a name of its own
 type public Host = {
     /// Draws a frame: up to 24 lines of ANSI styled text, 80 columns each
     Show: string -> unit
     /// Sends every key press to the callback until the returned handle is
     /// disposed
     Listen: (Key -> unit) -> IDisposable
+    /// The names of the games kept, in the order they were played
+    Games: Async<string list>
+    /// Whether the instant at an index of a game is kept yet. An instant is
+    /// kept whole or not at all
+    Exists: string -> int -> Async<bool>
+    /// Reads the instant at an index of a game
+    Read: string -> int -> Async<Result<Instant, exn>>
+    /// Keeps the instants of a game from an index on as they pass through
+    Keep: string -> int -> Timeline -> Timeline
 }
 
 /// A model-view-update program: every occurrence arrives as a message, Update

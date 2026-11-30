@@ -1,6 +1,12 @@
 module public ConsoleHost
 
 open System
+open System.IO
+
+open Flip7
+
+// Every game is kept in a directory of its own under here
+let private root = "timelines"
 
 let mutable private listener: Mvu.Key -> unit = ignore
 
@@ -25,7 +31,7 @@ let private pump =
 
 /// The terminal: frames are drawn over the last from the top left corner, with
 /// every one of the 24 rows padded to the 80 columns so nothing of the last
-/// frame remains, in a single write
+/// frame remains, in a single write, and games are kept on disk
 let public host: Mvu.Host = {
     Show =
         fun frame ->
@@ -45,4 +51,20 @@ let public host: Mvu.Host = {
                 new IDisposable with
                     member _.Dispose() = listener <- ignore
             }
+    // A game's directory is named for when it started, so in order of their
+    // names the games are in the order they were played, which the directory
+    // listing need not be
+    Games = async {
+        if Directory.Exists root then
+            return
+                Directory.GetDirectories root
+                |> Array.sort
+                |> Array.map Path.GetFileName
+                |> List.ofArray
+        else
+            return []
+    }
+    Exists = fun game index -> async { return Directory.Exists(Path.Join(root, game, string index)) }
+    Read = fun game index -> Persistence.ReadInstantAsync(Path.Join(root, game, string index))
+    Keep = fun game index timeline -> Persistence.WriteTimelineLazyFrom (Path.Join(root, game)) index timeline
 }

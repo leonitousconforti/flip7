@@ -1,7 +1,6 @@
 module public Play
 
 open System
-open System.IO
 open System.Threading.Channels
 open System.Threading.Tasks
 
@@ -14,7 +13,6 @@ let private playerSlots = 5
 let private paceMilliseconds = 400
 let private terminalPrompt = "TerminalPrompt"
 let private sageName = "Sage"
-let private timelinesRoot = "timelines"
 
 // Each bot plays the same strategy under the same name in every game, so that
 // studying earlier games by name learns each bot, where a name dealt a new
@@ -376,14 +374,14 @@ let private aimFooter (aim: Aim) (choice: Player) : string =
     |> centered width
     |> styled [ Ansi.Bright ]
 
-let private view (directory: string) (model: Model) : string =
+let private view (game: string) (model: Model) : string =
     match model.Editor with
     | Some editor when editor.Help -> Editor.RenderHelp()
     | Some editor -> Editor.Render editor
     | None ->
         match model.Frame with
         | None -> ""
-        | Some(Error error) -> RenderError directory model.Snapshot model.Cursor error
+        | Some(Error error) -> RenderError game model.Snapshot model.Cursor error
         | Some(Ok instant) ->
             let _, _, roundEnds = model.Snapshot
             let round = Persistence.TimelineStore.RoundOf roundEnds model.Cursor
@@ -483,8 +481,8 @@ let public Run
         @ (bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
 
     // What Sage knows of everyone before the game: every game played here
-    // before, read before this game's directory exists. A timeline is read
-    // whole before it is studied, so that one that cannot be read, such as one
+    // before, read before this game is kept. A timeline is read whole before
+    // it is studied, so that one that cannot be read, such as one
     // written by an older version, is skipped rather than studied in part.
     // Simulated games are written under the same root with whatever names and
     // strategies were asked for, and games were played here before each bot
@@ -493,9 +491,9 @@ let public Run
     // seats a Custom strategy and seats every bot it does as this game would:
     // every game played here seats a person on a Custom strategy, and a
     // simulated game that declares one stops at the first question it asks of
-    // that seat. Reading takes some 50 ms a game, so a long history keeps the
-    // screen blank for seconds, and a line says why until the first frame draws
-    // over it
+    // that seat. Reading takes some 50 ms a game on disk, so a long history
+    // keeps the screen blank for seconds, and a line says why until the first
+    // frame draws over it
     let studies (seated: Instant) : bool =
         seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
         && seated.Players
@@ -510,28 +508,30 @@ let public Run
     let! study =
         if sageSeated then
             async {
-                // Each game's directory is named for when it started, so in
-                // order of their names the games are in the order they were
-                // played, which the directory listing need not be
-                let games =
-                    if Directory.Exists timelinesRoot then
-                        Directory.GetDirectories timelinesRoot |> Array.sort
-                    else
-                        [||]
+                let! games = host.Games
 
                 match games.Length with
                 | 0 -> ()
-                | 1 -> host.Show $"Sage is reading the game under {timelinesRoot}/..."
-                | count -> host.Show $"Sage is reading the {count} games under {timelinesRoot}/..."
+                | 1 -> host.Show "Sage is reading the game played here before..."
+                | count -> host.Show $"Sage is reading the {count} games played here before..."
+
+                let rec readFrom (game: string) (index: int) (read: Instant list) : Async<Instant list> = async {
+                    match! host.Exists game index with
+                    | false -> return List.rev read
+                    | true ->
+                        match! host.Read game index with
+                        | Ok instant -> return! readFrom game (index + 1) (instant :: read)
+                        | Error error -> return raise error
+                }
 
                 let! timelines =
                     Async.Parallel(
                         games
-                        |> Array.map (fun game -> async {
+                        |> List.map (fun game -> async {
                             try
-                                match! Persistence.ReadInstantAsync(Path.Join(game, "0")) with
+                                match! host.Read game 0 with
                                 | Ok seated when studies seated ->
-                                    let! instants = Persistence.ReadTimeline game |> AsyncSeq.toArrayAsync
+                                    let! instants = readFrom game 1 [ seated ]
                                     return Some(game, AsyncSeq.ofSeq instants)
                                 | _ -> return None
                             with _ ->
@@ -542,25 +542,22 @@ let public Run
 
                 // The games of a day are a sitting, whose sides carry from one
                 // game into the next, and every other day is over, so what it
-                // showed of anyone's sides is forgotten. A game whose directory
-                // is not named for when it started is a sitting of its own. A
-                // day is read off a name as written, as this game's will be.
-                // Every game is studied with 10% of each choice out of
+                // showed of anyone's sides is forgotten. A game not named for
+                // when it started is a sitting of its own. A day is read off a
+                // name as written, as this game's will be. Every game is studied with 10% of each choice out of
                 // character, as Sage scores the game it plays
                 let today = DateTime.Now.ToString "yyyy-MM-dd"
 
                 let dayOf (game: string) : string =
-                    let name = Path.GetFileName game
-
                     match
                         DateTime.TryParseExact(
-                            name,
+                            game,
                             "yyyy-MM-ddTHH-mm-ss",
                             Globalization.CultureInfo.CurrentCulture,
                             Globalization.DateTimeStyles.None
                         )
                     with
-                    | true, _ -> name.Substring(0, today.Length)
+                    | true, _ -> game.Substring(0, today.Length)
                     | false, _ -> game
 
                 let sittings = timelines |> Array.choose id |> Array.groupBy (fst >> dayOf)
@@ -583,11 +580,12 @@ let public Run
         else
             async.Return Study.Nothing
 
-    let now = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
-    let directory = Path.Join(timelinesRoot, now)
+    let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
+
     use store =
         new Persistence.TimelineStore(
-            directory,
+            host.Exists game,
+            host.Read game,
             ingestDelayMilliseconds = int64 paceMs,
             emitPlayersInSeatedOrder = true
         )
@@ -659,10 +657,10 @@ let public Run
                 | decision -> return invalidOp $"answered a hit-or-stand ask with {decision}"
             })
 
-    // The driver: drains the engine to disk until the game ends on its own. A
-    // quit or an edit unwinds the paused engine with an exception, which async
-    // propagates here with its original type - an edit continues the timeline
-    // in the same directory, right behind the instants already written. Sage,
+    // The driver: drains the engine into the host until the game ends on its
+    // own. A quit or an edit unwinds the paused engine with an exception, which
+    // async propagates here with its original type - an edit continues the
+    // same game, right behind the instants already written. Sage,
     // when seated, answers for its own seat on the terminal's decider, which
     // answers every other question, and the game so far its seat's questions
     // come with is how it follows the game, so the continuation after an edit
@@ -690,7 +688,7 @@ let public Run
             try
                 do!
                     timeline
-                    |> Persistence.WriteTimelineLazyFrom directory written
+                    |> host.Keep game written
                     |> AsyncSeq.iter (fun instant ->
                         drained <- instant :: drained
                         written <- written + 1
@@ -731,7 +729,7 @@ let public Run
             Execute = execute
             Subscribe = drive
             ViewKey = viewKey
-            View = view directory
+            View = view game
             Quit = fun model -> model.Quit
             Key = Pressed
             Tick = Tick

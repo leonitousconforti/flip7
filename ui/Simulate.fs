@@ -13,10 +13,6 @@ let public Run
     (pace: int option)
     (cacheCapacity: int option)
     : Async<unit> = async {
-    let now = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
-    let directory = IO.Path.Join("timelines", now)
-    let replayName = $"simulated game {now}"
-
     if players.Length <= 0 then
         raise (ArgumentException "Please provide at least one player name as a command-line argument.")
     if players.Length > 5 then
@@ -27,16 +23,27 @@ let public Run
         | Some value -> Random(value)
         | None -> Random()
 
+    let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
+
+    use store =
+        new Persistence.TimelineStore(
+            host.Exists game,
+            host.Read game,
+            ?ingestDelayMilliseconds = Option.map int64 pace,
+            ?cacheCapacity = cacheCapacity,
+            emitPlayersInSeatedOrder = true
+        )
+
     use cancellation = new Threading.CancellationTokenSource()
 
     let! producer =
         Timeline.SimulateWith random players
-        |> Persistence.WriteTimelineLazy directory
+        |> host.Keep game 0
         |> AsyncSeq.takeWhile (fun _ -> not cancellation.IsCancellationRequested)
         |> AsyncSeq.iter ignore
         |> Async.StartChild
 
-    do! Replay.Run host replayName directory pace cacheCapacity
+    do! Replay.Run host $"simulated game {game}" store
     cancellation.Cancel()
     do! producer
 }
