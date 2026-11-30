@@ -200,19 +200,34 @@ export function createTerminal(canvas) {
     }
   }
 
-  function listen(onKey) {
-    canvas.addEventListener("keydown", (event) => {
-      const altGraph = event.getModifierState("AltGraph");
-      const shortcut = event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph);
-      if (shortcut) return;
+  // Key presses queue here until .NET asks for the next one. Calling into .NET
+  // instead would hold the browser's thread until .NET took the key, and .NET
+  // refuses to draw a frame while that thread is held
+  const pressed = [];
+  let waiting;
 
-      const key = keyOf(event);
-      if (key === undefined) return;
+  canvas.addEventListener("keydown", (event) => {
+    const altGraph = event.getModifierState("AltGraph");
+    const shortcut = event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph);
+    if (shortcut) return;
 
-      event.preventDefault();
-      onKey(...key);
-    });
+    const key = keyOf(event);
+    if (key === undefined) return;
+
+    event.preventDefault();
+    if (waiting) {
+      waiting(key.join(" "));
+      waiting = undefined;
+    } else {
+      pressed.push(key.join(" "));
+    }
+  });
+
+  // The next key press: its key, character and modifiers, separated by spaces
+  function nextKey() {
+    if (pressed.length > 0) return Promise.resolve(pressed.shift());
+    return new Promise((resolve) => (waiting = resolve));
   }
 
-  return { show, listen };
+  return { show, nextKey };
 }

@@ -86,8 +86,6 @@ let main args =
     let number (name: string) =
         values name |> List.tryHead |> Option.map int
 
-    // A key press runs on this thread while the page waits for it, so the game
-    // runs on the thread pool and this returns at once
     async {
         try
             match values "play", values "replay" with

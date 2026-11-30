@@ -20,9 +20,6 @@ const { runMain } = await dotnet
   .withConfig({
     pthreadPoolInitialSize: threads + 10,
     pthreadPoolUnusedSize: 1,
-    // Key presses call into .NET from the browser's thread, which the default
-    // mode refuses
-    jsThreadBlockingMode: "ThrowWhenBlockingWait",
   })
   .withEnvironmentVariable("FLIP7_THREADS", String(threads))
   .withApplicationArguments(location.search)

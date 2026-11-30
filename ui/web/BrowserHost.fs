@@ -17,11 +17,7 @@ let private bind (name: string) (types: JSMarshalerType list) =
 
 let private show = bind "show" [ JSMarshalerType.Discard; JSMarshalerType.String ]
 
-let private listen =
-    bind "listen" [
-        JSMarshalerType.Discard
-        JSMarshalerType.Action(JSMarshalerType.Int32, JSMarshalerType.Int32, JSMarshalerType.Int32)
-    ]
+let private nextKey = bind "nextKey" [ JSMarshalerType.Task JSMarshalerType.String ]
 
 let private games = bind "games" [ JSMarshalerType.Task JSMarshalerType.String ]
 
@@ -46,11 +42,6 @@ let private keep =
         JSMarshalerType.Int32
         JSMarshalerType.String
     ]
-
-let private int32 =
-    JSMarshalerArgument.ArgumentToManagedCallback<int>(fun (argument: byref<JSMarshalerArgument>) (value: byref<int>) ->
-        argument.ToManaged(&value)
-    )
 
 let private boolean =
     JSMarshalerArgument.ArgumentToManagedCallback<bool>
@@ -111,22 +102,23 @@ let private instantOf (text: string) : Instant =
 
 let mutable private listener: Mvu.Key -> unit = ignore
 
-// The page reports every key press for as long as it is open, to whichever
-// program is listening
+// Asks the page for every key press, one after another for as long as it is
+// open, and hands each to whichever program is listening. The page keeps them
+// until asked rather than calling in (see terminal.js)
 let private keys =
     lazy
-        let onKey (key: int) (keyChar: int) (modifiers: int) =
-            listener {
-                Key = enum key
-                KeyChar = char keyChar
-                Modifiers = enum modifiers
-            }
+        async {
+            while true do
+                let! pressed = call nextKey [] |> settled text |> Async.AwaitTask
+                let values = pressed.Split ' ' |> Array.map int
 
-        let arguments = Span(Array.zeroCreate<JSMarshalerArgument> 3)
-        arguments[0].Initialize()
-        arguments[1].Initialize()
-        arguments[2].ToJS<int, int, int>(Action<int, int, int> onKey, int32, int32, int32)
-        JSFunctionBinding.InvokeJS(listen.Value, arguments)
+                listener {
+                    Key = enum values[0]
+                    KeyChar = char values[1]
+                    Modifiers = enum values[2]
+                }
+        }
+        |> Async.Start
 
 /// The page: frames are drawn on its canvas, keys are read from it, and games
 /// are kept in IndexedDB, where every tab of the site reads them
