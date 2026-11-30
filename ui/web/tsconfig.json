@@ -6,9 +6,9 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "strict": true,
     "noEmitOnError": true,
-    "rootDir": "scripts",
+    "rootDir": ".",
     "outDir": "wwwroot",
-    "rootDirs": ["scripts", "wwwroot"]
+    "rootDirs": [".", "wwwroot"]
   },
-  "include": ["scripts/*.ts"]
+  "include": ["*.ts"]
 }

@@ -63,7 +63,7 @@ let private say (lines: string list) : unit =
 /// `seed` and `pace` are as in the terminal app
 [<EntryPoint>]
 let main args =
-    // As many pool threads as the page started workers for (see scripts/main.ts)
+    // As many pool threads as the page started workers for (see main.ts)
     let threads = int (Environment.GetEnvironmentVariable "FLIP7_THREADS")
     ThreadPool.SetMinThreads(threads, threads) |> ignore
     ThreadPool.SetMaxThreads(threads, threads) |> ignore

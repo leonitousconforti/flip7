@@ -85,7 +85,7 @@ Sage studies the games played in any tab. `?replay` lists them and
 served with the headers `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`.
 
-The page's scripts are TypeScript, in `ui/web/scripts`. The build compiles them
-into `ui/web/wwwroot` through the `Microsoft.TypeScript.MSBuild` package, whose
-compiler runs on Node, so building `ui/web` needs `node` on the path. The flake's
-dev shell provides it.
+The page's scripts are TypeScript, next to its F# in `ui/web`. The build
+compiles them into `ui/web/wwwroot` through the `Microsoft.TypeScript.MSBuild`
+package, whose compiler runs on Node, so building `ui/web` needs `node` on the
+path. The flake's dev shell provides it.
