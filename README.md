@@ -67,13 +67,16 @@ ui/terminal -- replay <directory>` reopens one later.
 
 ## In a browser
 
-`ui/web` runs play and simulate in a browser, drawn on a canvas, with the engine
-and Sage compiled to WebAssembly on a thread per core. Run `dotnet run --project
-ui/web` and open the address it prints in Chrome. A game is simulated unless the
-address asks for seats with `?play=You&play=A%20Friend`. A simulated game seats
-`?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player given, and
-`seed` and `pace` work as in the terminal app. Games are kept until the page is
-closed.
+`ui/web` runs play, simulate and replay in a browser, drawn on a canvas, with the
+engine and Sage compiled to WebAssembly on a thread per core. Run `dotnet run
+--project ui/web` and open the address it prints in Chrome. A game is simulated
+unless the address asks for seats with `?play=You&play=A%20Friend`. A simulated
+game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
+given, and `seed` and `pace` work as in the terminal app.
+
+Games are kept in the browser's IndexedDB, which every tab of the site shares, so
+Sage studies the games played in any tab. `?replay` lists them and
+`?replay=<game>` replays one, following it while another tab still plays it.
 
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into

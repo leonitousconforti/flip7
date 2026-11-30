@@ -1,9 +1,13 @@
 import { dotnet } from "./_framework/dotnet.js";
+import * as storage from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
 const canvas = document.getElementById("terminal");
-globalThis.flip7 = createTerminal(canvas);
+globalThis.flip7 = { ...createTerminal(canvas), ...storage };
 canvas.focus();
+
+// Ask that the games kept survive the browser running short of space
+navigator.storage?.persist?.();
 
 // The thread pool may run one thread per core, up to 16. A thread started on a
 // worker that is still loading never runs (dotnet/runtime#136492), so the

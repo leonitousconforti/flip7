@@ -10,84 +10,78 @@ module public Persistence =
 
     open FSharp.Control
 
+    /// The files an instant is kept as, each a name and its lines
+    let public InstantFiles (instant: Instant) : (string * string array) list = [
+        "deck.txt", Deck.Serialize instant.Deck
+        "discards.txt", Deck.Serialize instant.Discards
+        "event.txt", Event.Serialize instant.Event
+
+        for index, player in List.indexed instant.Players do
+            $"player{index}.txt",
+            [|
+                string player.Name
+                string player.Strategy
+                string player.Targeting
+                string player.FirmScore
+                String.Empty
+                yield! Hand.Serialize player.Hand
+            |]
+    ]
+
+    /// Reads an instant back from the files it was kept as, by name, with the
+    /// players in the order of their files' numbers
+    let public InstantOfFiles (files: Map<string, string array>) : Instant =
+        let players =
+            files
+            |> Map.toList
+            |> List.choose (fun (name, lines) ->
+                if name.StartsWith "player" && name.EndsWith ".txt" then
+                    Some(int name[6 .. name.Length - 5], lines)
+                else
+                    None
+            )
+            |> List.sortBy fst
+            |> List.map (fun (_, lines) -> {
+                Name = lines[0]
+                Strategy = lines[1] |> Strategy.Parse
+                Targeting = lines[2] |> Targeting.Parse
+                FirmScore = lines[3] |> uint
+                Hand = lines |> Seq.skip 5 |> Hand.Deserialize
+            })
+
+        {
+            Event = files["event.txt"] |> Event.Deserialize
+            Players = players
+            Deck = files["deck.txt"] |> Deck.Deserialize
+            Discards = files["discards.txt"] |> Deck.Deserialize
+        }
+
     let public WriteInstantAsync (directory: string) (instant: Instant) : Async<Instant> = async {
         let path = Directory.CreateDirectory directory
-        let toDirectory = fun file -> Path.Join(path.FullName, file)
-        let write (file: string) (lines: string seq) : Async<unit> =
-            File.WriteAllLinesAsync(toDirectory file, lines) |> Async.AwaitTask
 
-        let! writeDeckTask =
-            instant.Deck |> Deck.Serialize |> write "deck.txt" |> Async.StartChild
-        let! writeDiscardsTask =
-            instant.Discards |> Deck.Serialize |> write "discards.txt" |> Async.StartChild
-        let! writeEventTask =
-            instant.Event |> Event.Serialize |> write "event.txt" |> Async.StartChild
-
-        let! writePlayerTasks =
-            instant.Players
-            |> List.indexed
-            |> List.map (fun (index, player) ->
-                write $"player{index}.txt" [|
-                    string player.Name
-                    string player.Strategy
-                    string player.Targeting
-                    string player.FirmScore
-                    String.Empty
-                    yield! Hand.Serialize player.Hand
-                |]
+        do!
+            InstantFiles instant
+            |> List.map (fun (file, lines) ->
+                File.WriteAllLinesAsync(Path.Join(path.FullName, file), lines)
+                |> Async.AwaitTask
             )
             |> Async.Parallel
             |> Async.Ignore
-            |> Async.StartChild
-
-        do! writeDeckTask
-        do! writeDiscardsTask
-        do! writeEventTask
-        do! writePlayerTasks
 
         return instant
     }
 
     let public ReadInstantAsync (directory: string) : Async<Result<Instant, exn>> = async {
         try
-            let toDirectory = fun file -> Path.Join(directory, file)
-            let read = fun file -> File.ReadAllLinesAsync(toDirectory file) |> Async.AwaitTask
-
-            let playerFiles =
-                Directory.GetFiles(directory, "player*.txt")
-                |> Array.sortBy (fun file -> int (Path.GetFileNameWithoutExtension file).[6..])
-
-            let! readDeckTask = read "deck.txt" |> Async.StartChild
-            let! readDiscardsTask = read "discards.txt" |> Async.StartChild
-            let! readEventTask = read "event.txt" |> Async.StartChild
-
-            let! readPlayerTasks =
-                playerFiles
+            let! files =
+                Directory.GetFiles directory
                 |> Array.map (fun file -> async {
                     let! lines = File.ReadAllLinesAsync file |> Async.AwaitTask
-                    return {
-                        Name = lines[0]
-                        Strategy = lines[1] |> Strategy.Parse
-                        Targeting = lines[2] |> Targeting.Parse
-                        FirmScore = lines[3] |> uint
-                        Hand = lines |> Seq.skip 5 |> Hand.Deserialize
-                    }
+                    return Path.GetFileName file, lines
                 })
                 |> Async.Parallel
-                |> Async.StartChild
 
-            let! deck = readDeckTask
-            let! discards = readDiscardsTask
-            let! event = readEventTask
-            let! players = readPlayerTasks
-
-            return
-                Ok {
-                    Event = event |> Event.Deserialize
-                    Players = players |> List.ofArray
-                    Deck = deck |> Deck.Deserialize
-                    Discards = discards |> Deck.Deserialize
-                }
+            return Ok(InstantOfFiles(Map.ofArray files))
         with exn ->
             return Error exn
     }

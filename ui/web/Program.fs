@@ -56,7 +56,9 @@ let private say (lines: string list) : unit =
     |> BrowserHost.host.Show
 
 /// Plays the game the page's address asks for: `?play=You&play=A%20Friend`
-/// takes seats at a table, and otherwise a game is simulated, with each
+/// takes seats at a table, `?replay=<game>` replays a game kept, following it
+/// while another tab still plays it, `?replay` lists the games kept, and
+/// otherwise a game is simulated, with each
 /// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` seated if any are given.
 /// `seed` and `pace` are as in the terminal app
 [<EntryPoint>]
@@ -88,8 +90,25 @@ let main args =
     // runs on the thread pool and this returns at once
     async {
         try
-            match values "play" with
-            | [] ->
+            match values "play", values "replay" with
+            | [], [ "" ] ->
+                let! games = BrowserHost.host.Games
+
+                match games with
+                | [] -> say [ "No games are kept yet." ]
+                | games -> say ("Open ?replay= and one of the games kept:" :: games)
+            | [], game :: _ ->
+                use store =
+                    new Persistence.TimelineStore(
+                        BrowserHost.host.Exists game,
+                        BrowserHost.host.Read game,
+                        ?ingestDelayMilliseconds = Option.map int64 (number "pace"),
+                        emitPlayersInSeatedOrder = true
+                    )
+
+                do! Replay.Run BrowserHost.host game store
+                say [ "Reload the page to replay it again." ]
+            | [], [] ->
                 let players =
                     match values "player" with
                     | [] -> lineup
@@ -97,7 +116,7 @@ let main args =
 
                 do! Simulate.Run BrowserHost.host players (number "seed") (number "pace") None
                 say [ "The game is over. Reload the page to play another." ]
-            | names ->
+            | names, _ ->
                 let! said = Play.Run BrowserHost.host names (number "seed") (number "pace")
                 say (said @ [ "Reload the page to play another." ])
         with error ->
