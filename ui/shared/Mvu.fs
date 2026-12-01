@@ -91,9 +91,9 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
 /// which says how it finished, and the subscription's handle: a mailbox
 /// serializes every message into Update, the message sources are the host's key
 /// presses and a ticker that posts before sleeping so the first beat lands
-/// immediately, and both stop once the program quits. An exception that
-/// ends the loop ends the run with it, rather than leaving the screen frozen on
-/// its last frame.
+/// immediately, and both stop once the program quits. An exception that ends
+/// the loop ends the run with it, rather than leaving the screen frozen on its
+/// last frame.
 let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'model * 'sub> = async {
     let finished = TaskCompletionSource<'model>()
     let subscription = TaskCompletionSource<'sub>()
