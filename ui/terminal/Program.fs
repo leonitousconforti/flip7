@@ -89,6 +89,8 @@ type public Arguments =
 let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
     |> List.map (Simulate.Seat >> Result.defaultWith simulate.Raise)
+    |> Simulate.Check
+    |> Result.defaultWith simulate.Raise
 
 // Every mode shares the same console lifecycle - cleared and cursor hidden on
 // the way in, cleared and cursor restored on the way out, even on a crash - and
@@ -113,7 +115,12 @@ let private withConsole (run: Async<'result>) : 'result =
 [<EntryPoint>]
 let main args =
     let parser =
-        ArgumentParser.Create<Arguments>(programName = "flip7", errorHandler = ProcessExiter())
+        ArgumentParser.Create<Arguments>(
+            programName = "flip7",
+            helpTextMessage =
+                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, or delete some.",
+            errorHandler = ProcessExiter()
+        )
 
     let results = parser.ParseCommandLine args
 
@@ -138,9 +145,16 @@ let main args =
         0
     | Some(Play play) ->
         let names = play.GetResult <@ PlayArgs.Names @>
-        let seed = play.TryGetResult <@ PlayArgs.Seed @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
-        let said, seed = withConsole (Play.Run ConsoleHost.host names seed pace)
+
+        // A seed is drawn even when none is given, so that what is said at the
+        // end can deal the same lineup and first cards again
+        let seed =
+            play.TryGetResult <@ PlayArgs.Seed @>
+            |> Option.defaultWith (fun () -> Random.Shared.Next())
+
+        let seats = Play.Lineup names seed |> Play.Check |> Result.defaultWith play.Raise
+        let said, seed = withConsole (Play.Run ConsoleHost.host seats (Some seed) pace)
 
         said
         @ [
@@ -157,5 +171,5 @@ let main args =
         withConsole (Inference.Run(ConsoleHost.at root))
         0
     | None ->
-        eprintfn "%s" (parser.PrintUsage())
-        1
+        withConsole (Main.Run ConsoleHost.host None None)
+        0
