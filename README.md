@@ -8,11 +8,11 @@ automatically end the round for everyone and score 15 bonus points. However, if
 you ever draw a second card with the same number as one already in your line,
 you bust and are out of the round, scoring nothing.
 
-The terminal app has five modes: an interactive game you play against the AIs,
-a simulator that plays out a full game with scripted strategies, a replay viewer
-for scrubbing a recorded game, inference on recorded games to read how everyone
-plays in them, and a list of the recorded games to delete any of them. Each one
-is best suited with a 80x24 terminal.
+Run `dotnet run --project ui/terminal` for the menu: play a game against the AIs,
+simulate one with scripted strategies, replay a recorded game, run inference on
+recorded games to read how everyone plays, or delete recorded games. Each also
+runs straight from the command line, as below, and each is best suited with a
+80x24 terminal.
 
 ## Play
 
@@ -32,11 +32,15 @@ cards, and `s`/`d`/`f` for Second Chance, Deal3, and Freeze); `?` opens the full
 key reference. Pass one to five names to seat that many humans, and `--seed`
 with the same names in the same order to be dealt the same lineup and first
 cards again; without it a seed is drawn, and printed when you quit or the game
-ends. Games are written under `timelines/`, so they can be replayed later.
+ends. From the menu you seat the table yourself instead: type a person's name
+into a seat, or use the left and right arrows to seat Sage, one of the bots, or
+nobody there. Games are written under `timelines/`, so they can be replayed
+later.
 
-The first open seat goes to Sage, so a table of five humans has none, and the
-rest to bots drawn from ten that each always play the same strategy under the
-same name, so no human may take a bot's name or Sage's, regardless of case.
+On the command line the first open seat goes to Sage, so a table of five humans
+has none, and the rest to bots drawn from ten. Each bot always plays the same
+strategy under the same name, so no human may take a bot's name or Sage's,
+regardless of case.
 Before the game Sage studies every game played under `timelines/`, and the
 current one as it goes, to model by name how everyone plays and whom they aim
 their action cards at, so it learns each bot as well as each of you. It skips
@@ -63,42 +67,44 @@ Run `dotnet run --project ui/terminal -- simulate --player Alice --player Bob
 `--player "Alice,HitUntilScore 25,PlaysSpitefully"`) and scrub through it as it
 unfolds. The left and right arrows step instant by instant, up and down jump
 between rounds, Home and End snap to the ends, and the final instant names the
-winner. Simulated games are written under `timelines/`, so `dotnet run --project
-ui/terminal -- replay <directory>` reopens one later.
+winner. From the menu, name each player and step through how they play and aim
+with the arrow keys, Page Up and Page Down jumping a kind at a time. Simulated
+games are written under `timelines/`, so `dotnet run --project ui/terminal --
+replay <directory>` reopens one later, and the menu's replay lists them, newest
+first, with who was seated at each: Enter replays the one picked, and quitting
+the replay comes back to the list.
 
 ## Inference
 
-Run `dotnet run --project ui/terminal -- inference` to list the games under
-`timelines/`, newest first, with who was seated at each. Space picks a game and
-`a` picks them all, and below the list are the stats of the games picked: how
-many rounds a game lasted, and for each player the games they sat at and won,
-their win rate, and their points, flip7s, busts and decisions per game. Enter
-reads how everyone plays in them, as Sage studies the games played before its
-own: for each player, the three strategies that best explain their decisions to
-hit or stand and the three targetings that best explain whom they aim at, beside
-what they were seated declaring, if anything.
+The menu's run inference, like `dotnet run --project ui/terminal -- inference`,
+lists the games under `timelines/` too. Space picks a game and `a` picks them
+all, and below the list are the stats of the games picked: how many rounds a
+game lasted, and for each player the games they sat at and won, their win rate,
+and their points, flip7s, busts and decisions per game. Enter reads how everyone
+plays in them, as Sage studies the games played before its own: for each player,
+the three strategies that best explain their decisions to hit or stand and the
+three targetings that best explain whom they aim at, beside what they were
+seated declaring, if anything.
 
 ## Delete games
 
-Run `dotnet run --project ui/terminal -- delete` to list the games under
-`timelines/`, newest first, with who was seated at each. Space picks a game and
-`a` picks them all, and Enter deletes those picked, or the one highlighted when
-none are, once `y` confirms it.
+The menu's delete games, like `dotnet run --project ui/terminal -- delete`,
+lists the games under `timelines/`, newest first, with who was seated at each.
+Space picks a game and `a` picks them all, and Enter deletes those picked, or
+the one highlighted when none are, once `y` confirms it.
 
 ## In a browser
 
-`ui/web` runs play, simulate and replay in a browser, drawn on a canvas, with the
-engine and Sage compiled to WebAssembly on a thread per core. Each push to main
-publishes it to <https://leonitousconforti.github.io/flip7/web/>. Run `dotnet run
---project ui/web` and open the address it prints in Chrome. A game is simulated
-unless the address asks for seats with `?play=You&play=A%20Friend`. A simulated
-game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
-given, and `seed`, `pace` and `cacheCapacity` work as in the terminal app.
+`ui/web` runs the menu and everything in it in a browser, drawn on a canvas, with
+the engine and Sage compiled to WebAssembly on a thread per core. Each push to
+main publishes it to <https://leonitousconforti.github.io/flip7/web/>. Run
+`dotnet run --project ui/web` and open the address it prints in Chrome. The page
+opens the menu, and `pace` and `cacheCapacity` in its address work as in the
+terminal app.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
-Sage studies the games played in any tab. `?replay` lists them,
-`?replay=<game>` replays one, following it while another tab still plays it, and
-`?delete` lists them to delete any.
+Sage studies the games played in any tab, and the menu's replay follows a game
+while another tab still plays it.
 
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into
@@ -121,5 +127,5 @@ While working on the page, `dotnet watch --no-hot-reload --project ui/web` serve
 it like `dotnet run` and rebuilds it whenever its F#, its TypeScript or
 `index.html` changes, and the open page reloads itself. F# can't be hot
 reloaded, so every F# change restarts the page anyway, and with hot reload on
-`dotnet watch` would not rebuild for the TypeScript. A reload starts a new game,
-so keep `seed` in the address to deal the same one again.
+`dotnet watch` would not rebuild for the TypeScript. A reload opens the menu
+again.
