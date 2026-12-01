@@ -1,7 +1,5 @@
 module public Select
 
-open System
-
 /// Items listed with one of them chosen. The choice is kept by the item itself
 /// rather than by where it sits, so that it stays on the same item as items
 /// come and go around it
@@ -28,18 +26,18 @@ let public Chosen (select: Model<'item>) : 'item option =
 
 /// Moves the choice for a key: the arrows by one, page up and down by a page
 /// some rows tall, and home and end to either end. Any other key leaves it
-let public Key (rows: int) (key: ConsoleKey) (select: Model<'item>) : Model<'item> =
+let public Key (rows: int) (key: System.ConsoleKey) (select: Model<'item>) : Model<'item> =
     let index = Index select
     let last = select.Items.Length - 1
 
     let moved =
         match key with
-        | ConsoleKey.UpArrow -> Some(index - 1)
-        | ConsoleKey.DownArrow -> Some(index + 1)
-        | ConsoleKey.PageUp -> Some(index - rows)
-        | ConsoleKey.PageDown -> Some(index + rows)
-        | ConsoleKey.Home -> Some 0
-        | ConsoleKey.End -> Some last
+        | System.ConsoleKey.UpArrow -> Some(index - 1)
+        | System.ConsoleKey.DownArrow -> Some(index + 1)
+        | System.ConsoleKey.PageUp -> Some(index - rows)
+        | System.ConsoleKey.PageDown -> Some(index + rows)
+        | System.ConsoleKey.Home -> Some 0
+        | System.ConsoleKey.End -> Some last
         | _ -> None
 
     match moved with

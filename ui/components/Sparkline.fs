@@ -1,11 +1,10 @@
-[<AutoOpen>]
 module public Sparkline
 
-let inline public normalizeDistribution (series: (^a * float) list) : (^a * float) list =
+let inline public NormalizeDistribution (series: (^a * float) list) : (^a * float) list =
     let maxProb = series |> List.map snd |> List.max
     series |> List.map (fun (label, prob) -> label, prob / maxProb)
 
-let inline public sparkline< ^a when ^a: equality>
+let inline public View< ^a when ^a: equality>
     (rows: int)
     (cursor: ^a option)
     (series: (^a * float) list)
