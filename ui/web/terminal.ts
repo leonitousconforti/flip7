@@ -73,26 +73,27 @@ const symbols: { readonly [symbol: string]: number | undefined } = {
     ".": 190,
 };
 
-function keyOf(event: KeyboardEvent): Key | undefined {
-    const name = named[event.key];
-    if (name !== undefined) {
-        const [key, char] = name;
-        return { key, char, modifiers: event.shiftKey ? shift : 0 };
+// The key a key's name and shift make, as KeyboardEvent names keys
+const keyOf = (name: string, shifted: boolean): Key | undefined => {
+    const known = named[name];
+    if (known !== undefined) {
+        const [key, char] = known;
+        return { key, char, modifiers: shifted ? shift : 0 };
     }
 
-    if (event.key.length !== 1) return undefined;
+    if (name.length !== 1) return undefined;
 
-    const char = event.key.charCodeAt(0);
-    if (event.key >= "a" && event.key <= "z")
+    const char = name.charCodeAt(0);
+    if (name >= "a" && name <= "z")
         return { key: char - 32, char, modifiers: 0 };
-    if (event.key >= "A" && event.key <= "Z")
+    if (name >= "A" && name <= "Z")
         return { key: char, char, modifiers: shift };
-    if (event.key >= "0" && event.key <= "9")
+    if (name >= "0" && name <= "9")
         return { key: char, char, modifiers: 0 };
-    else return { key: symbols[event.key] ?? 0, char, modifiers: 0 };
-}
+    else return { key: symbols[name] ?? 0, char, modifiers: 0 };
+};
 
-export function createTerminal(element: HTMLElement) {
+const createTerminal = (element: HTMLElement) => {
     const terminal = new Terminal({
         cols,
         rows,
@@ -125,7 +126,7 @@ export function createTerminal(element: HTMLElement) {
     // As wide as the page allows, up to 1100 pixels, and no taller than the
     // window: the font grows or shrinks by how far the screen is from that
     const screen = element.querySelector<HTMLElement>(".xterm-screen")!;
-    function fit(): void {
+    const fit = (): void => {
         const width = Math.min(
             window.innerWidth,
             1100,
@@ -135,27 +136,36 @@ export function createTerminal(element: HTMLElement) {
             Math.floor(
                 (terminal.options.fontSize! * width * 4) / screen.offsetWidth,
             ) / 4;
-    }
+    };
 
     window.addEventListener("resize", fit);
     fit();
 
     // Each row of a frame replaces a row of the screen, starting unstyled as
     // every line of a frame does
-    function show(frame: string): void {
+    const show = (frame: string): void => {
         const lines = frame.split("\n");
         let text = "";
         for (let row = 0; row < rows; row++) {
             text += `\x1b[${row + 1};1H\x1b[0m\x1b[2K${lines[row] ?? ""}`;
         }
         terminal.write(text);
-    }
+    };
 
     // Key presses queue here until .NET asks for the next one. Calling into
     // .NET instead would hold the browser's thread until .NET took the key, and
     // .NET refuses to draw a frame while that thread is held
     const pressed: string[] = [];
     let waiting: ((key: string) => void) | undefined;
+
+    const enqueue = (key: Key): void => {
+        if (waiting) {
+            waiting(JSON.stringify(key));
+            waiting = undefined;
+        } else {
+            pressed.push(JSON.stringify(key));
+        }
+    };
 
     // Taken before xterm.js sees them, though it ignores keys anyway
     element.addEventListener(
@@ -166,27 +176,51 @@ export function createTerminal(element: HTMLElement) {
                 event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph);
             if (shortcut) return;
 
-            const key = keyOf(event);
+            const key = keyOf(event.key, event.shiftKey);
             if (key === undefined) return;
 
             event.preventDefault();
             event.stopPropagation();
-            if (waiting) {
-                waiting(JSON.stringify(key));
-                waiting = undefined;
-            } else {
-                pressed.push(JSON.stringify(key));
+            enqueue(key);
+        },
+        { capture: true },
+    );
+
+    // Text pasted with the browser's own shortcut, which is left to it above,
+    // arrives as the keys that type it, so that a code pasted reads as one
+    // typed. Whitespace is dropped, since a code copied off a screen in lines
+    // carries their breaks
+    element.addEventListener(
+        "paste",
+        (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            for (const character of event.clipboardData?.getData("text") ?? "") {
+                if (/\s/.test(character)) continue;
+                const key = keyOf(character, character >= "A" && character <= "Z");
+                if (key !== undefined) enqueue(key);
             }
         },
         { capture: true },
     );
 
     // The next key press, as a Key in JSON
-    function nextKey(): Promise<string> {
+    const nextKey = (): Promise<string> => {
         const key = pressed.shift();
         if (key !== undefined) return Promise.resolve(key);
         return new Promise((resolve) => (waiting = resolve));
-    }
+    };
 
-    return { show, nextKey };
-}
+    // Puts text on the clipboard, saying whether it could
+    const copy = (text: string): Promise<boolean> => {
+        return navigator.clipboard.writeText(text).then(
+            () => true,
+            () => false,
+        );
+    };
+
+    return { show, nextKey, copy };
+};
+
+export { createTerminal };

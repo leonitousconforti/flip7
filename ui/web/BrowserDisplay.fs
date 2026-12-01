@@ -1,5 +1,5 @@
-/// The page as a host's screen: the frames drawn on its canvas and the keys
-/// pressed at it (see terminal.ts)
+/// The page as a host's screen: the frames drawn on its canvas, the keys pressed
+/// at it and the clipboard it copies to (see terminal.ts)
 module public BrowserDisplay
 
 open System
@@ -33,3 +33,9 @@ let public Listen: (Mvu.Key -> unit) -> IDisposable =
         }
         |> Async.Start
     )
+
+// Puts text on the clipboard, saying whether it could
+let private copy: string -> Task<bool> = BrowserBindings.Bind "copy"
+
+/// Puts text on the clipboard, saying whether it could
+let public Copy (text: string) : Async<bool> = copy text |> Async.Await
