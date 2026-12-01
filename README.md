@@ -68,7 +68,8 @@ ui/terminal -- replay <directory>` reopens one later.
 ## In a browser
 
 `ui/web` runs play, simulate and replay in a browser, drawn on a canvas, with the
-engine and Sage compiled to WebAssembly on a thread per core. Run `dotnet run
+engine and Sage compiled to WebAssembly on a thread per core. Each push to main
+publishes it to <https://leonitousconforti.github.io/flip7/web/>. Run `dotnet run
 --project ui/web` and open the address it prints in Chrome. A game is simulated
 unless the address asks for seats with `?play=You&play=A%20Friend`. A simulated
 game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
@@ -82,9 +83,11 @@ Sage studies the games played in any tab. `?replay` lists them and
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into
 `ui/web/bin/Release/net11.0/publish/wwwroot` and needs the `wasm-tools` workload
 (`dotnet workload install wasm-tools`). Each release attaches that folder as
-`flip7-web.zip`. The page runs threads, so it has to be served with the headers
-`Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`.
+`flip7-web.zip`. The page runs threads, which need it cross-origin isolated by
+the headers `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. Where the server doesn't send them,
+as GitHub Pages can't, `coi-serviceworker.js` registers a service worker that
+adds them and reloads the page, so any static host over HTTPS serves it.
 
 The page's scripts are TypeScript, next to its F# in `ui/web`. The build
 compiles them into `ui/web/wwwroot` through the `Microsoft.TypeScript.MSBuild`

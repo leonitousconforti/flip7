@@ -15,12 +15,26 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       pages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+
+      # The web app, served at web/. Pages compresses what it serves itself
+      # rather than serving the publish's .br and .gz copies, so those are left
+      # out
+      - name: Publish the web app
+        run: |
+          dotnet workload install wasm-tools
+          dotnet publish ui/web -c Release -o "$RUNNER_TEMP/web"
+          cp -r "$RUNNER_TEMP/web/wwwroot" docs/web
+          find docs/web \( -name '*.br' -o -name '*.gz' \) -delete
+
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1
         with:
