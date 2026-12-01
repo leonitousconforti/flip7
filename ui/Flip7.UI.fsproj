@@ -13,6 +13,7 @@
     <Compile Include="components/ProbabilityBar.fs" />
     <Compile Include="components/Select.fs" />
     <Compile Include="components/MultiSelect.fs" />
+    <Compile Include="components/Seats.fs" />
 
     <Compile Include="shared/Stats.fs" />
 
@@ -20,7 +21,6 @@
     <Compile Include="renderers/Players.fs" />
     <Compile Include="renderers/ReplayScreen.fs" />
     <Compile Include="renderers/PlayScreen.fs" />
-    <Compile Include="renderers/GameRows.fs" />
     <Compile Include="renderers/DeleteScreen.fs" />
     <Compile Include="renderers/InferenceScreen.fs" />
     <Compile Include="renderers/MenuScreen.fs" />

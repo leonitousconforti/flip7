@@ -7,7 +7,7 @@ module public DeleteScreen
 /// it, takes the place of the caption and the keys
 let public RenderDeletions
     (games: MultiSelect.Model<string>)
-    (seats: Map<string, Result<string list, string>>)
+    (seats: Seats.Model)
     (prompt: (string * string) option)
     : string =
     let count = List.length games.Select.Items
@@ -16,7 +16,7 @@ let public RenderDeletions
 
     let rows =
         games
-        |> MultiSelect.View width contentRows (gameRow (nameWidthOf games.Select.Items) seats)
+        |> MultiSelect.View width contentRows (Seats.Row games.Select.Items seats)
 
     let caption, footer =
         match prompt, count with

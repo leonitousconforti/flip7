@@ -3,7 +3,7 @@ module public ReplayListScreen
 
 /// The games kept, newest first, each with who was seated at it once its first
 /// instant is read, for one to be picked to replay
-let public RenderGames (games: Select.Model<string>) (seats: Map<string, Result<string list, string>>) : string =
+let public RenderGames (games: Select.Model<string>) (seats: Seats.Model) : string =
     let count = List.length games.Items
     let status =
         statusLine
@@ -22,7 +22,7 @@ let public RenderGames (games: Select.Model<string>) (seats: Map<string, Result<
         )
 
     let rows =
-        games |> Select.View width contentRows (gameRow (nameWidthOf games.Items) seats)
+        games |> Select.View width contentRows (Seats.Row games.Items seats)
 
     let footer =
         if count > 0 then

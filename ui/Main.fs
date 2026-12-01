@@ -55,13 +55,9 @@ type private Model = {
     Stale: bool
     // Whether the listing is in flight: turning this on is what requests it
     Listing: bool
-    // Who was seated at each game whose first instant has been read, in
-    // seating order, or why it could not be read. A game's first instant never
-    // changes, so this carries from one visit to the menu to the next
-    Seats: Map<string, Result<string list, string>>
-    // The games whose first instants are being read: adding one is what
-    // requests its read
-    Seating: Set<string>
+    // Who was seated at each game, carried from one visit to the menu to the
+    // next
+    Seats: Seats.Model
 
     // The table to play at: who sits in each seat, the name typed for each,
     // and the seat the cursor is on
@@ -179,8 +175,7 @@ let private init () : Model =
         Games = None
         Stale = false
         Listing = false
-        Seats = Map.empty
-        Seating = Set.empty
+        Seats = Seats.Empty
         Sitters = Sitter.Person :: Sitter.Sage :: drawn
         PlayNames = List.replicate seats ""
         PlaySeat = 0
@@ -383,7 +378,6 @@ let private update (msg: Msg) (model: Model) : Model =
 
     | Listed games ->
         let games = List.rev games
-        let unread = games |> List.filter (fun game -> not (model.Seats.ContainsKey game))
 
         {
             model with
@@ -394,13 +388,12 @@ let private update (msg: Msg) (model: Model) : Model =
                     |> Some
                 Stale = false
                 Listing = false
-                Seating = Set.union model.Seating (Set.ofList unread)
+                Seats = Seats.Want games model.Seats
         }
 
-    | Seated(game, seats) -> {
+    | Seated(game, seated) -> {
         model with
-            Seats = Map.add game seats model.Seats
-            Seating = Set.remove game model.Seating
+            Seats = Seats.Landed game seated model.Seats
       }
 
     | Pressed key ->
@@ -414,13 +407,11 @@ let private effects (before: Model) (after: Model) : Effect list = [
     if after.Listing && not before.Listing then
         ListGames
 
-    // Read in the order listed, so the rows on screen fill in first
-    let listed =
-        after.Games |> Option.map (fun games -> games.Items) |> Option.defaultValue []
-    let seating = Set.difference after.Seating before.Seating
+    let listed = after.Games |> Option.map _.Items |> Option.defaultValue []
 
-    if not seating.IsEmpty then
-        ReadSeats(listed |> List.filter seating.Contains)
+    match Seats.Asked listed before.Seats after.Seats with
+    | [] -> ()
+    | games -> ReadSeats games
 ]
 
 let private viewPlayTable (model: Model) : string =
@@ -510,14 +501,7 @@ let private view (model: Model) : string =
 /// is quit, the menu is back where it led to it, until the menu itself is
 /// quit. The pace and the cache capacity are each game's and replay's
 let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) : Async<unit> =
-    // Who was seated is read off each game's first instant, a few games at a
-    // time, and posted game by game as each read lands
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
-        let each (games: string list) (read: string -> Async<unit>) =
-            Async.Parallel(games |> List.map read, maxDegreeOfParallelism = Environment.ProcessorCount)
-            |> Async.Ignore
-            |> Async.Start
-
         match effect with
         | ListGames ->
             async {
@@ -525,21 +509,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                 dispatch (Listed games)
             }
             |> Async.Start
-        | ReadSeats games ->
-            each
-                games
-                (fun game -> async {
-                    let! seats = async {
-                        try
-                            match! host.Read game 0 with
-                            | Ok seated -> return Ok(seated.Players |> List.map (fun player -> player.Name))
-                            | Error error -> return Error error.Message
-                        with error ->
-                            return Error error.Message
-                    }
-
-                    dispatch (Seated(game, seats))
-                })
+        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
 
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
@@ -590,7 +560,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                     Next = None
                     Stale = true
                     Listing = false
-                    Seating = Set.empty
+                    Seats = Seats.Abandon model.Seats
             }
 
             match ran, next with
