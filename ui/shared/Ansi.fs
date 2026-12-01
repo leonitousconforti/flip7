@@ -81,6 +81,19 @@ let public visualLength (text: string) : int =
 let public padRight (width: int) (text: string) : string =
     text + String.replicate (max 0 (width - visualLength text)) " "
 
+/// Cuts text to a number of columns, marking the cut with an ellipsis
+let public fit (columns: int) (text: string) : string =
+    if visualLength text <= columns then
+        text
+    else
+        let elements = System.Globalization.StringInfo.GetTextElementEnumerator text
+        let mutable kept = ""
+
+        while elements.MoveNext() && visualLength (kept + elements.GetTextElement()) < columns do
+            kept <- kept + elements.GetTextElement()
+
+        kept + "…"
+
 let public centered (width: int) (s: string) : string =
     let visLength = visualLength s
     if visLength >= width then

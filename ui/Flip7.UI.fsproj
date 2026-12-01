@@ -7,7 +7,12 @@
   <ItemGroup>
     <Compile Include="shared/Mvu.fs" />
     <Compile Include="shared/Ansi.fs" />
-    <Compile Include="shared/Sparkline.fs" />
+
+    <Compile Include="components/Sparkline.fs" />
+    <Compile Include="components/Spinner.fs" />
+    <Compile Include="components/Select.fs" />
+    <Compile Include="components/MultiSelect.fs" />
+
     <Compile Include="shared/Stats.fs" />
     <Compile Include="shared/Render.fs" />
     <Compile Include="shared/Editor.fs" />

@@ -6,7 +6,6 @@ open Flip7
 let private width = 80
 let private playerSlots = 5
 let private barWidth = width - 2
-let private spinner = [| "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" |]
 
 /// How scared a player should be of busting.
 let private bustEmoji (probabilityToBust: float) : string =
@@ -193,7 +192,7 @@ let public RenderLoading
     : string =
     let status = statusLine $"replay: {source}" $"instant {cursor + 1}/{count}"
     let caption =
-        $"{spinner[int (spin % int64 spinner.Length)]} loading instant {cursor + 1}"
+        $"{Spinner.View spin} loading instant {cursor + 1}"
         |> centered width
         |> styled [ Ansi.Dim; Ansi.Cyan ]
 
@@ -210,19 +209,6 @@ let public RenderLoading
 /// take
 let public contentRows = playerSlots * 3
 
-// Cuts text to a number of columns, marking the cut with an ellipsis
-let private fit (columns: int) (text: string) : string =
-    if visualLength text <= columns then
-        text
-    else
-        let elements = System.Globalization.StringInfo.GetTextElementEnumerator text
-        let mutable kept = ""
-
-        while elements.MoveNext() && visualLength (kept + elements.GetTextElement()) < columns do
-            kept <- kept + elements.GetTextElement()
-
-        kept + "…"
-
 // Lines cut or padded to the lines a screen keeps for what it lists
 let private filled (lines: string list) : string list =
     let lines = List.truncate contentRows lines
@@ -234,39 +220,16 @@ let private keys (text: string) : string =
 let private hint (text: string) : string =
     text |> centered width |> styled [ Ansi.Dim ]
 
-/// Rows of a list in a window some lines tall, scrolled to keep the choice in
-/// the middle, the chosen row marked and highlighted across the screen. Each
-/// row is plain text, cut to fit
-let public Choices (visible: int) (choice: int) (rows: string list) : string list =
-    let top = max 0 (min (choice - visible / 2) (List.length rows - visible))
-
-    rows
-    |> List.skip top
-    |> List.truncate visible
-    |> List.mapi (fun row line ->
-        let line = fit (width - 3) line
-
-        if top + row = choice then
-            styled [ Ansi.Inverse ] (padRight width $" ▸ {line}")
-        else
-            $"   {line}"
-    )
-
 // A row of a list of games: its name, padded to the widest, then who sat at it
 // once its first instant is read
-let private gameRow
-    (nameWidth: int)
-    (seats: Map<string, Result<string list, string>>)
-    (mark: string)
-    (game: string)
-    : string =
+let private gameRow (nameWidth: int) (seats: Map<string, Result<string list, string>>) (game: string) : string =
     let seated =
         match Map.tryFind game seats with
         | Some(Ok names) -> String.concat ", " names
         | Some(Error _) -> "who sat here could not be read"
         | None -> ""
 
-    $"{mark}{padRight nameWidth game}   {seated}"
+    $"{padRight nameWidth game}   {seated}"
 
 let private nameWidthOf (games: string list) : int =
     games |> List.map visualLength |> List.fold max 0
@@ -276,19 +239,17 @@ let private nameWidthOf (games: string list) : int =
 /// the games picked or what came of deleting them, and the keys that answer
 /// it, takes the place of the caption and the keys
 let public RenderDeletions
-    (games: string list)
+    (games: MultiSelect.Model<string>)
     (seats: Map<string, Result<string list, string>>)
-    (choice: int)
-    (picked: Set<string>)
     (prompt: (string * string) option)
     : string =
-    let count = List.length games
-    let status = statusLine "delete: newest first" $"{picked.Count} of {count} picked"
+    let count = List.length games.Select.Items
+    let status =
+        statusLine "delete: newest first" $"{games.Picked.Count} of {count} picked"
 
     let rows =
         games
-        |> List.map (fun game -> gameRow (nameWidthOf games) seats (if picked.Contains game then "● " else "○ ") game)
-        |> Choices contentRows choice
+        |> MultiSelect.View width contentRows (gameRow (nameWidthOf games.Select.Items) seats)
 
     let caption, footer =
         match prompt, count with
