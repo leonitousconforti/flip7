@@ -72,7 +72,8 @@ with the arrow keys, Page Up and Page Down jumping a kind at a time. Simulated
 games are written under `timelines/`, so `dotnet run --project ui/terminal --
 replay <directory>` reopens one later, and the menu's replay lists them, newest
 first, with who was seated at each: Enter replays the one picked, and quitting
-the replay comes back to the list.
+the replay comes back to the list. `d` deletes the game picked once `y` confirms
+it, in this list and in the inference list alike.
 
 ## Inference
 

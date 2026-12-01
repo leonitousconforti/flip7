@@ -32,6 +32,15 @@ type private Sitter =
     | Sage
     | Bot of name: string
 
+// How far deleting the game a list's picker sits on has got
+type private Deletion =
+    // Asked whether to delete it for good
+    | Asking of game: string
+    // Deleting it: turning this on is what requests it
+    | Deleting of game: string
+    // Why it could not be deleted, shown until the next key
+    | Failed of game: string * problem: string
+
 type private Model = {
     Screen: Screen
     // The option the menu's picker sits on
@@ -66,6 +75,8 @@ type private Model = {
     // The games picked that are being read whole: adding one is what requests
     // its read
     Counting: Set<string>
+    // Where deleting a game has got, while it has a say over the keys
+    Deletion: Deletion option
 
     // The table to play at: who sits in each seat, the name typed for each,
     // and the seat the cursor is on
@@ -90,12 +101,14 @@ type private Msg =
     | Listed of string list
     | Seated of game: string * seats: Result<string list, string>
     | Counted of game: string * stats: Result<TimelineStats.Stats, string>
+    | Deleted of game: string * deleted: Result<unit, string>
     | Tick
 
 type private Effect =
     | ListGames
     | ReadSeats of games: string list
     | CountStats of games: string list
+    | DeleteGame of game: string
 
 let private seats = 5
 let private longestName = 16
@@ -190,6 +203,7 @@ let private init () : Model =
         Picked = Set.empty
         Stats = Map.empty
         Counting = Set.empty
+        Deletion = None
         Sitters = Sitter.Person :: Sitter.Sage :: drawn
         PlayNames = List.replicate seats ""
         PlaySeat = 0
@@ -283,6 +297,10 @@ let private replaysKey (key: Mvu.Key) (model: Model) : Model =
                 Choice = Some game
                 Next = Some(Replaying game)
         }
+    | ConsoleKey.D when not model.Listing -> {
+        model with
+            Deletion = Some(Asking(List.item index games))
+      }
     | key ->
         match moved key index (games.Length - 1) with
         | Some index -> { model with Choice = Some(List.item index games) }
@@ -324,6 +342,10 @@ let private inferencesKey (key: Mvu.Key) (model: Model) : Model =
                 Choice = Some(List.item index games)
                 Next = Some(Inferring picked)
         }
+    | ConsoleKey.D when not model.Listing -> {
+        model with
+            Deletion = Some(Asking(List.item index games))
+      }
     | key ->
         match moved key index (games.Length - 1) with
         | Some index -> { model with Choice = Some(List.item index games) }
@@ -484,6 +506,33 @@ let private update (msg: Msg) (model: Model) : Model =
             Counting = Set.remove game model.Counting
       }
 
+    // The picker moves to the game listed after the one deleted, or before it
+    // when it was listed last
+    | Deleted(game, Ok()) ->
+        let games = defaultArg model.Games []
+        let index = games |> List.tryFindIndex ((=) game) |> Option.defaultValue 0
+        let games = games |> List.filter ((<>) game)
+
+        {
+            model with
+                Games = model.Games |> Option.map (fun _ -> games)
+                Seats = Map.remove game model.Seats
+                Picked = Set.remove game model.Picked
+                Stats = Map.remove game model.Stats
+                Choice = List.tryItem (min index (games.Length - 1)) games
+                Deletion = None
+        }
+
+    | Deleted(game, Error problem) -> { model with Deletion = Some(Failed(game, problem)) }
+
+    // Only y deletes the game asked about, and no key does anything else
+    // until it is deleted or a key has been pressed on what went wrong
+    | Pressed key when model.Deletion.IsSome ->
+        match model.Deletion with
+        | Some(Asking game) when key.Key = ConsoleKey.Y -> { model with Deletion = Some(Deleting game) }
+        | Some(Deleting _) -> model
+        | _ -> { model with Deletion = None }
+
     | Pressed key ->
         match model.Screen with
         | Menu -> menuKey key model
@@ -507,6 +556,10 @@ let private effects (before: Model) (after: Model) : Effect list = [
 
     if not counting.IsEmpty then
         CountStats(listed |> List.filter counting.Contains)
+
+    match after.Deletion with
+    | Some(Deleting game) when before.Deletion <> after.Deletion -> DeleteGame game
+    | _ -> ()
 ]
 
 let private viewPlayTable (model: Model) : string =
@@ -577,10 +630,17 @@ let private viewSimulateTable (model: Model) : string =
         "[↕] move   [↔] change   [pgup/pgdn] kind   [type] name   [enter] go   [esc] back"
 
 let private view (model: Model) : string =
+    let prompt =
+        match model.Deletion with
+        | Some(Asking game) -> Some($"delete {game} for good?", "[y] delete it   [any other key] keep it")
+        | Some(Deleting game) -> Some($"deleting {game}…", "")
+        | Some(Failed(game, problem)) -> Some($"{game} could not be deleted: {problem}", "[any key] go on")
+        | None -> None
+
     match model.Screen, model.Games with
     | Menu, _ ->
         RenderMenu (options |> List.map (fun (_, label, description) -> label, description)) model.Option model.Notice
-    | Replays, Some games -> RenderGames games model.Seats (chosen games model.Choice)
+    | Replays, Some games -> RenderGames games model.Seats (chosen games model.Choice) prompt
     | Inferences, Some games ->
         let picked = games |> List.filter model.Picked.Contains
         let found = picked |> List.map (fun game -> Map.tryFind game model.Stats)
@@ -605,7 +665,7 @@ let private view (model: Model) : string =
             )
             |> List.length
 
-        RenderPicks games model.Seats (chosen games model.Choice) (Set.ofList picked) stats reading unreadable
+        RenderPicks games model.Seats (chosen games model.Choice) (Set.ofList picked) stats reading unreadable prompt
     | (Replays | Inferences), None -> ""
     | PlayTable, _ -> viewPlayTable model
     | SimulateTable, _ -> viewSimulateTable model
@@ -614,9 +674,10 @@ let private view (model: Model) : string =
 /// people, Sage and bots, simulate one at a table of bots playing the
 /// strategies picked, replay a game the host keeps, or run inference on some of
 /// them, to read how everyone plays. Picking games shows who was seated at each
-/// and, for the games picked for inference, their stats. Once a game or the
-/// inference is quit, the menu is back where it led to it, until the menu
-/// itself is quit. The pace and the cache capacity are each game's and replay's
+/// and, for the games picked for inference, their stats, and either list
+/// deletes a game once asked to and told yes. Once a game or the inference is
+/// quit, the menu is back where it led to it, until the menu itself is quit.
+/// The pace and the cache capacity are each game's and replay's
 let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) : Async<unit> =
     // Who was seated is read off each game's first instant, and the stats off
     // the whole game, a few games at a time, and posted game by game as each
@@ -663,6 +724,19 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
 
                     dispatch (Counted(game, stats))
                 })
+        | DeleteGame game ->
+            async {
+                let! deleted = async {
+                    try
+                        do! host.Delete game
+                        return Ok()
+                    with error ->
+                        return Error error.Message
+                }
+
+                dispatch (Deleted(game, deleted))
+            }
+            |> Async.Start
 
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =

@@ -311,40 +311,51 @@ let private gameRow
 let private nameWidthOf (games: string list) : int =
     games |> List.map visualLength |> List.fold max 0
 
+// A list of games' caption and keys, unless a question about one of them, or
+// what came of one, takes their place
+let private captionAndKeys (prompt: (string * string) option) (caption: string) (footer: string) : string * string =
+    match prompt with
+    | Some(question, answers) -> question |> fit (width - 2) |> centered width |> styled [ Ansi.Yellow ], keys answers
+    | None -> hint caption, keys footer
+
 /// The games kept, newest first, each with who was seated at it once its first
-/// instant is read, for one to be picked to replay
-let public RenderGames (games: string list) (seats: Map<string, Result<string list, string>>) (choice: int) : string =
+/// instant is read, for one to be picked to replay or deleted. A prompt, a
+/// question about the game picked or what came of one, and the keys that
+/// answer it, takes the place of the caption and the keys
+let public RenderGames
+    (games: string list)
+    (seats: Map<string, Result<string list, string>>)
+    (choice: int)
+    (prompt: (string * string) option)
+    : string =
     let count = List.length games
     let status =
         statusLine "replay: newest first" (if count > 0 then $"game {choice + 1}/{count}" else "")
-
-    let caption =
-        hint (
-            if count > 0 then
-                "pick a game to replay"
-            else
-                "no games are kept yet"
-        )
 
     let rows =
         games
         |> List.map (gameRow (nameWidthOf games) seats "")
         |> Choices contentRows choice
 
-    let footer =
+    let caption, footer =
         if count > 0 then
-            "[↕] pick   [home/end] newest/oldest   [enter] replay   [q/esc] back"
+            captionAndKeys
+                prompt
+                "pick a game to replay"
+                "[↕] pick   [home/end] newest/oldest   [enter] replay   [d] delete   [q/esc] back"
         else
-            "[q/esc] back"
+            captionAndKeys prompt "no games are kept yet" "[q/esc] back"
 
-    Frame status caption (filled rows) "\n\n" (keys footer)
+    Frame status caption (filled rows) "\n\n" footer
 
 /// The games kept, newest first, for some to be picked to run inference on,
 /// and the stats of those picked once each is read whole: how many games they
 /// are and how many rounds each lasted, and for each player, the games they
 /// sat at and won, the share of those they won, and per game they sat at,
 /// their points, flip7s, busts and decisions to hit or stand. Some picked games
-/// may still be being read, and some may not have been read at all
+/// may still be being read, and some may not have been read at all. The game
+/// the picker sits on can be deleted, and a prompt takes the place of the
+/// caption and the keys as in RenderGames
 let public RenderPicks
     (games: string list)
     (seats: Map<string, Result<string list, string>>)
@@ -353,18 +364,11 @@ let public RenderPicks
     ((counted, stats): uint * TimelineStats.Stats)
     (reading: int)
     (unreadable: int)
+    (prompt: (string * string) option)
     : string =
     let count = List.length games
     let status =
         statusLine "inference: newest first" $"{picked.Count} of {count} picked"
-
-    let caption =
-        hint (
-            if count > 0 then
-                "pick the games to read how everyone plays in them"
-            else
-                "no games are kept yet"
-        )
 
     let rows =
         games
@@ -438,13 +442,16 @@ let public RenderPicks
         @ [ ""; $" {summary}" ]
         @ (table |> List.map (fun line -> $"   {line}"))
 
-    let footer =
+    let caption, footer =
         if count > 0 then
-            "[↕] move   [space] pick   [a] all   [enter] read them   [q/esc] back"
+            captionAndKeys
+                prompt
+                "pick the games to read how everyone plays in them"
+                "[↕] move   [space] pick   [a] all   [enter] read   [d] delete   [q/esc] back"
         else
-            "[q/esc] back"
+            captionAndKeys prompt "no games are kept yet" "[q/esc] back"
 
-    Frame status caption (filled content) "\n\n" (keys footer)
+    Frame status caption (filled content) "\n\n" footer
 
 /// A table being seated: lines for what sits in each seat, with the field the
 /// cursor is on marked, what is wrong with the table, if anything, and the keys
