@@ -10,6 +10,7 @@
 
     <Compile Include="components/Sparkline.fs" />
     <Compile Include="components/Spinner.fs" />
+    <Compile Include="components/ProbabilityBar.fs" />
     <Compile Include="components/Select.fs" />
     <Compile Include="components/MultiSelect.fs" />
 
