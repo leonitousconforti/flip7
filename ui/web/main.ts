@@ -1,5 +1,5 @@
 import { dotnet } from "dotnet";
-import { games, exists, read, keep } from "./storage.js";
+import { games, exists, read, keep, forget } from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
 // The functions .NET calls, as ui/web-interop/Page.cs declares them
@@ -10,6 +10,7 @@ interface Page {
     exists(game: string, index: number): Promise<boolean>;
     read(game: string, index: number): Promise<string>;
     keep(game: string, index: number, json: string): Promise<void>;
+    forget(game: string): Promise<void>;
 }
 
 declare global {
@@ -26,6 +27,7 @@ globalThis.flip7 = {
     exists,
     read,
     keep,
+    forget,
 };
 
 // Ask that the games kept survive the browser running short of space

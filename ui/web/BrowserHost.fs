@@ -67,4 +67,5 @@ let public host: Mvu.Host = {
 
                 return instant
             })
+    Delete = fun game -> Page.Delete game |> Async.AwaitTask
 }

@@ -34,7 +34,23 @@ type public Host = {
     Read: string -> int -> Async<Result<Instant, exn>>
     /// Keeps the instants of a game from an index on as they pass through
     Keep: string -> int -> Timeline -> Timeline
-}
+    /// Forgets a game: every instant of it kept so far
+    Delete: string -> Async<unit>
+} with
+
+    /// Reads every instant of a game kept so far, in order, one after another.
+    /// An instant that cannot be read raises its error
+    member host.ReadGame(game: string) : Async<Instant list> =
+        let rec readFrom (index: int) (read: Instant list) : Async<Instant list> = async {
+            match! host.Exists game index with
+            | false -> return List.rev read
+            | true ->
+                match! host.Read game index with
+                | Ok instant -> return! readFrom (index + 1) (instant :: read)
+                | Error error -> return raise error
+        }
+
+        readFrom 0 []
 
 /// A model-view-update program: every occurrence arrives as a message, Update
 /// folds it into the model, and the effects each transition calls for are
@@ -57,8 +73,8 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     /// Connects external message sources: called once with dispatch before the
     /// first message, so a background process born outside the loop can post
     /// into it for the program's whole life. Whatever it returns - a handle to
-    /// that process, or unit when there is none - is what run returns once the
-    /// program finishes
+    /// that process, or unit when there is none - is what run returns beside
+    /// the final model once the program finishes
     Subscribe: ('msg -> unit) -> 'sub
     /// What the screen is a function of: rendered only when this changes
     ViewKey: 'model -> 'key
@@ -71,14 +87,15 @@ type public Program<'model, 'msg, 'effect, 'key, 'sub when 'msg: equality and 'k
     Tick: 'msg
 }
 
-/// Runs a program on a host to completion, returning the subscription's handle:
-/// a mailbox serializes every message into Update, the message sources are the
-/// host's key presses and a ticker that posts before sleeping so the first beat
-/// lands immediately, and both stop once the program quits. An exception that
+/// Runs a program on a host to completion, returning the model it finished on,
+/// which says how it finished, and the subscription's handle: a mailbox
+/// serializes every message into Update, the message sources are the host's key
+/// presses and a ticker that posts before sleeping so the first beat lands
+/// immediately, and both stop once the program quits. An exception that
 /// ends the loop ends the run with it, rather than leaving the screen frozen on
 /// its last frame.
-let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'sub> = async {
-    let finished = TaskCompletionSource()
+let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>) : Async<'model * 'sub> = async {
+    let finished = TaskCompletionSource<'model>()
     let subscription = TaskCompletionSource<'sub>()
 
     MailboxProcessor.Start(fun inbox ->
@@ -92,7 +109,7 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
 
             if program.Quit model' then
                 listening.Dispose()
-                finished.SetResult()
+                finished.SetResult model'
             else
                 program.Effects model model' |> List.iter execute
 
@@ -116,8 +133,9 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
     )
     |> fun loop -> loop.Error.Add(fun error -> finished.TrySetException error |> ignore)
 
-    do! finished.Task |> Async.AwaitTask
+    let! model = finished.Task |> Async.AwaitTask
 
     // Set before the first message was processed, so certainly set by now
-    return! subscription.Task |> Async.AwaitTask
+    let! subscription = subscription.Task |> Async.AwaitTask
+    return model, subscription
 }
