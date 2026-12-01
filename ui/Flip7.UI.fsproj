@@ -13,9 +13,10 @@
     <Compile Include="shared/Editor.fs" />
 
     <Compile Include="Replay.fs" />
-    <Compile Include="Games.fs" />
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
+    <Compile Include="Infer.fs" />
+    <Compile Include="Main.fs" />
   </ItemGroup>
 
   <ItemGroup>

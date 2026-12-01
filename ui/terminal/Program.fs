@@ -20,18 +20,6 @@ type public ReplayArgs =
                 "the number of instants to cache in memory; higher uses more memory but allows faster scrubbing"
 
 [<RequireQualifiedAccess>]
-type public GamesArgs =
-    | [<Unique>] Pace of milliseconds: int
-    | [<Unique>] CacheCapacity of capacity: int
-
-    interface IArgParserTemplate with
-        member this.Usage =
-            match this with
-            | GamesArgs.Pace _ -> "milliseconds between ingested instants of a replay; lower fast-forwards it"
-            | GamesArgs.CacheCapacity _ ->
-                "the number of instants of a replay to cache in memory; higher uses more memory but allows faster scrubbing"
-
-[<RequireQualifiedAccess>]
 type public SimulateArgs =
     | [<Mandatory>] Player of player: string
     | [<Unique>] Seed of seed: int
@@ -65,7 +53,6 @@ type public PlayArgs =
 
 type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
-    | [<CliPrefix(CliPrefix.None)>] Games of ParseResults<GamesArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
 
@@ -73,13 +60,14 @@ type public Arguments =
         member this.Usage =
             match this with
             | Replay _ -> "replay a previously recorded game"
-            | Games _ -> "list the games recorded under timelines, with who was seated at each, to replay any of them"
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
 
 let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
     |> List.map (Simulate.Seat >> Result.defaultWith simulate.Raise)
+    |> Simulate.Check
+    |> Result.defaultWith simulate.Raise
 
 // Every mode shares the same console lifecycle - cleared and cursor hidden on
 // the way in, cleared and cursor restored on the way out, even on a crash - and
@@ -104,7 +92,12 @@ let private withConsole (run: Async<'result>) : 'result =
 [<EntryPoint>]
 let main args =
     let parser =
-        ArgumentParser.Create<Arguments>(programName = "flip7", errorHandler = ProcessExiter())
+        ArgumentParser.Create<Arguments>(
+            programName = "flip7",
+            helpTextMessage =
+                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, or run inference on the games recorded under timelines.",
+            errorHandler = ProcessExiter()
+        )
 
     let results = parser.ParseCommandLine args
 
@@ -120,11 +113,6 @@ let main args =
         let host = ConsoleHost.at root
         withConsole (Replay.Run host directory game pace cacheCapacity)
         0
-    | Some(Games games) ->
-        let pace = games.TryGetResult <@ GamesArgs.Pace @>
-        let cacheCapacity = games.TryGetResult <@ GamesArgs.CacheCapacity @>
-        withConsole (Games.Run ConsoleHost.host pace cacheCapacity)
-        0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
         let seed = simulate.TryGetResult <@ SimulateArgs.Seed @>
@@ -134,9 +122,16 @@ let main args =
         0
     | Some(Play play) ->
         let names = play.GetResult <@ PlayArgs.Names @>
-        let seed = play.TryGetResult <@ PlayArgs.Seed @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
-        let said, seed = withConsole (Play.Run ConsoleHost.host names seed pace)
+
+        // A seed is drawn even when none is given, so that what is said at the
+        // end can deal the same lineup and first cards again
+        let seed =
+            play.TryGetResult <@ PlayArgs.Seed @>
+            |> Option.defaultWith (fun () -> Random.Shared.Next())
+
+        let seats = Play.Lineup names seed |> Play.Check |> Result.defaultWith play.Raise
+        let said, seed = withConsole (Play.Run ConsoleHost.host seats (Some seed) pace)
 
         said
         @ [
@@ -145,5 +140,5 @@ let main args =
         |> List.iter (printfn "%s")
         0
     | None ->
-        eprintfn "%s" (parser.PrintUsage())
-        1
+        withConsole (Main.Run ConsoleHost.host None None)
+        0

@@ -5,14 +5,6 @@ open System.Threading
 
 open Flip7
 
-// Who plays a simulated game the address names no players for
-let private lineup = [
-    "Alice", Strategy.Random, Targeting.ChoosesRandomly
-    "Bob", Strategy.HitUntilScore 20u, Targeting.PlaysSpitefully
-    "Carol", Strategy.PlaysLikeAHuman 20u, Targeting.ChoosesRandomly
-    "Dave", Strategy.HitUntilScore 25u, Targeting.PlaysGreedily(0.8, 0.2)
-]
-
 // What is said once a game is off the screen, in lines that fit the page's 80
 // columns
 let private say (lines: string list) : unit =
@@ -33,10 +25,10 @@ let private say (lines: string list) : unit =
 
 /// Plays the game the page's address asks for: `?play=You&play=A%20Friend`
 /// takes seats at a table, `?replay=<game>` replays a game kept, following it
-/// while another tab still plays it, `?games` lists the games kept to replay
-/// any of them, and otherwise a game is simulated, with each
-/// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` seated if any are given.
-/// `seed`, `pace` and `cacheCapacity` are as in the terminal app
+/// while another tab still plays it, and
+/// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` simulates a game with
+/// each player given seated. Otherwise the menu opens, as the terminal app's
+/// does. `seed`, `pace` and `cacheCapacity` are as in the terminal app
 [<EntryPoint>]
 let main args =
     // As many pool threads as the page started workers for (see main.ts)
@@ -63,24 +55,25 @@ let main args =
             let pace = number "pace"
             let cacheCapacity = number "cacheCapacity"
 
-            match values "play", values "replay", values "games" with
-            | [], [], _ :: _ ->
-                do! Games.Run BrowserHost.host pace cacheCapacity
-                say [ "Reload the page to list the games again." ]
-            | [], [ "" ], _ -> say [ "Name the game to replay, as in ?replay=<game>, or open ?games to pick one." ]
+            match values "play", values "replay", values "player" with
+            | [], [ "" ], _ ->
+                say [
+                    "Name the game to replay, as in ?replay=<game>, or open the page alone to pick one."
+                ]
             | [], game :: _, _ ->
                 do! Replay.Run BrowserHost.host game game pace cacheCapacity
                 say [ "Reload the page to replay it again." ]
             | [], [], [] ->
-                let players =
-                    match values "player" with
-                    | [] -> lineup
-                    | players -> players |> List.map (Simulate.Seat >> Result.defaultWith failwith)
-
+                do! Main.Run BrowserHost.host pace cacheCapacity
+                say [ "Reload the page to open the menu again." ]
+            | [], [], players ->
+                let players = players |> List.map (Simulate.Seat >> Result.defaultWith failwith)
                 do! Simulate.Run BrowserHost.host players seed pace cacheCapacity
                 say [ "The game is over. Reload the page to play another." ]
             | names, _, _ ->
-                let! said, dealtSeed = Play.Run BrowserHost.host names seed pace
+                let seed = seed |> Option.defaultWith (fun () -> Random.Shared.Next())
+                let! said, dealtSeed =
+                    Play.Run BrowserHost.host (Play.Lineup names seed) (Some seed) pace
 
                 say (
                     said

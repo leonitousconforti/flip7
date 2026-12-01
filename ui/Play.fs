@@ -14,10 +14,11 @@ let private paceMilliseconds = 400
 let private terminalPrompt = "TerminalPrompt"
 let private sageName = "Sage"
 
-// Each bot plays the same strategy under the same name in every game, so that
-// studying earlier games by name learns each bot, where a name dealt a new
-// strategy every game would pool them all into one player nobody plays like
-let private bots = [
+/// The bots that fill the seats people leave open, each playing the same
+/// strategy under the same name in every game, so that studying earlier games
+/// by name learns each bot, where a name dealt a new strategy every game would
+/// pool them all into one player nobody plays like. They aim at random
+let public Bots = [
     "Alice", Strategy.HitUntilScore 22u
     "Bob", Strategy.HitUntilScore 26u
     "Chloe", Strategy.HitUntilNumCards 5u
@@ -29,6 +30,157 @@ let private bots = [
     "Ivy", Strategy.HitWhileBehindLeader 12u
     "Jack", Strategy.MaximizesExpectedValue
 ]
+
+/// Who sits in a seat at a game played here: a person, asked at their turns,
+/// Sage, or one of the bots, by name
+[<RequireQualifiedAccess>]
+type public Seat =
+    | Person of name: string
+    | Sage
+    | Bot of name: string
+
+/// A table checked before it is played at: one to five seats, at least one of
+/// them a person's, every person named, with spaces around a name dropped,
+/// since a name is shown padded to its column where they cannot be seen, no
+/// two players named alike regardless of case, since they would look alike at
+/// the table, no person under an AI's name, whether or not that AI is seated,
+/// since Sage studies everyone by name, and Sage and each bot seated once at
+/// most. The error says what is wrong
+let public Check (seats: Seat list) : Result<Seat list, string> =
+    let seats =
+        seats
+        |> List.map (fun seat ->
+            match seat with
+            | Seat.Person name -> Seat.Person(name.Trim())
+            | seat -> seat
+        )
+
+    let names =
+        seats
+        |> List.map (fun seat ->
+            match seat with
+            | Seat.Person name -> name
+            | Seat.Sage -> sageName
+            | Seat.Bot name -> name
+        )
+
+    let people =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Person name -> Some name
+            | _ -> None
+        )
+
+    let folded (name: string) = name.ToUpperInvariant()
+    let reserved = sageName :: List.map fst Bots
+
+    let unknown =
+        seats
+        |> List.tryPick (fun seat ->
+            match seat with
+            | Seat.Bot name when not (Bots |> List.exists (fun (bot, _) -> bot = name)) -> Some name
+            | _ -> None
+        )
+
+    let taken =
+        people
+        |> List.tryFind (fun name -> reserved |> List.exists (fun ai -> folded ai = folded name))
+
+    if seats.Length < 1 || seats.Length > playerSlots then
+        Error "A table seats one to five players."
+    elif people.IsEmpty then
+        Error "Seat at least one person to play: a table of AIs alone is a simulation."
+    elif people |> List.exists String.IsNullOrWhiteSpace then
+        Error "Player names must not be empty."
+    elif unknown.IsSome then
+        Error $"""{unknown.Value} is not one of the bots: {String.Join(", ", List.map fst Bots)}."""
+    elif taken.IsSome then
+        Error
+            $"""{taken.Value} is the name of one of the AIs, please pick another. The AIs keep their names from game to game: {String.Join(", ", reserved)}."""
+    elif people |> List.distinctBy folded |> List.length <> people.Length then
+        Error "Player names must be unique, regardless of case."
+    // No person goes by an AI's name by now, so only an AI can be seated twice
+    elif names |> List.distinct |> List.length <> names.Length then
+        Error "Sage and each bot sit at a table once at most."
+    else
+        Ok seats
+
+/// The table people sit at when they only give their names: them, then Sage in
+/// the first free seat and the bots, drawn from a seed, in the rest, so a table
+/// the people fill has no Sage, all in an order drawn from the seed. The same
+/// names in the same order and the same seed seat the same table
+let public Lineup (names: string list) (seed: int) : Seat list =
+    // The lineup is drawn on a Random of its own, because Sage can only work
+    // out the seed of a Random that has drawn nothing by the time the table is
+    // seated
+    let shuffler = Random(seed)
+    let sageSeated = names.Length < playerSlots
+
+    let drawn =
+        Bots
+        |> List.sortBy (fun _ -> shuffler.Next())
+        |> List.truncate (max 0 (playerSlots - names.Length - (if sageSeated then 1 else 0)))
+
+    (names |> List.map Seat.Person)
+    @ (if sageSeated then [ Seat.Sage ] else [])
+    @ (drawn |> List.map (fst >> Seat.Bot))
+    |> List.sortBy (fun _ -> shuffler.Next())
+
+// Some of the bots play strategies between the points of the default candidate
+// grid, which no study over it could ever name, so Sage studies everyone over
+// the grid and every bot's own strategy. Every bot aims at random, which the
+// default policy grid holds, so it studies their aims over that grid alone
+let private strategies =
+    Inference.DefaultStrategyCandidates
+    @ (Bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
+
+/// What Sage makes of everyone in whole games, given in the order they were
+/// played, each under its name: the games of a day are a sitting, whose sides
+/// carry from one game into the next, and every day before today is over, so
+/// what it showed of anyone's sides is forgotten. A game not named for when it
+/// started is a sitting of its own. Every game is studied with 10% of each
+/// choice out of character, as Sage scores the game it plays, over the default
+/// grids and every bot's own strategy
+let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
+    // A day is read off a name as written, as a game's is written when it
+    // starts
+    let today = DateTime.Now.ToString "yyyy-MM-dd"
+
+    let dayOf (game: string) : string =
+        match
+            DateTime.TryParseExact(
+                game,
+                "yyyy-MM-ddTHH-mm-ss",
+                Globalization.CultureInfo.CurrentCulture,
+                Globalization.DateTimeStyles.None
+            )
+        with
+        | true, _ -> game.Substring(0, today.Length)
+        | false, _ -> game
+
+    let sittings =
+        games
+        |> Array.ofSeq
+        |> Array.map (fun (game, instants) -> game, AsyncSeq.ofSeq instants)
+        |> Array.groupBy (fst >> dayOf)
+
+    let over, current = sittings |> Array.partition (fun (day, _) -> day <> today)
+    let! nobody =
+        Study.OfTimelinesWith strategies Inference.DefaultTargetingCandidates []
+
+    let! studied =
+        over
+        |> AsyncSeq.ofSeq
+        |> AsyncSeq.foldAsync
+            (fun study (_, sitting) -> async {
+                let! studied = Study.ContinueWith 0.1 (Array.map snd sitting) study
+                return Study.Conclude studied
+            })
+            nobody
+
+    return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
+}
 
 type private QuitException() =
     inherit Exception()
@@ -402,84 +554,48 @@ let private view (game: string) (model: Model) : string =
 
             RenderPlay round instant prompting aimedAt footer
 
-// Plays a game on a host, returning what to say once the game is off the
-// screen, since anything shown while the game is on screen is drawn over, and
-// the seed it dealt, so that each app can say how to deal the game again
+/// Plays a game at a table on a host, returning what to say once the game is
+/// off the screen, since anything shown while the game is on screen is drawn
+/// over, and the seed it dealt, so that each app can say how to deal the game
+/// again. A table Check refuses raises ArgumentException with what is wrong
 let public Run
     (host: Mvu.Host)
-    (humanNamesAsGiven: string list)
+    (seatsAsGiven: Seat list)
     (seed: int option)
     (pace: int option)
     : Async<string list * int> = async {
-    // A name is shown padded to its column, so spaces around it cannot be seen
-    // and only the name inside them is kept, and names that differ only in case
-    // look alike at the table, so they count as one name
-    let humanNames = humanNamesAsGiven |> List.map (fun name -> name.Trim())
-    let folded (name: string) = name.ToUpperInvariant()
+    let seats =
+        match Check seatsAsGiven with
+        | Ok seats -> seats
+        | Error problem -> raise (ArgumentException problem)
 
-    if humanNames.Length < 1 || humanNames.Length > 5 then
-        raise (ArgumentException "Please name one to five players.")
-    if humanNames |> List.exists String.IsNullOrWhiteSpace then
-        raise (ArgumentException "Player names must not be empty.")
-    if humanNames |> List.distinctBy folded |> List.length <> humanNames.Length then
-        raise (ArgumentException "Player names must be unique, regardless of case.")
-
-    // Every AI's name is reserved, whether or not it is seated this game, since
-    // Sage studies everyone by name: a person's decisions are never studied as
-    // a bot's, nor a bot's as theirs
-    let reserved = sageName :: List.map fst bots
-
-    match
-        humanNames
-        |> List.tryFind (fun name -> reserved |> List.exists (fun ai -> folded ai = folded name))
-    with
-    | Some taken ->
-        raise (
-            ArgumentException
-                $"""{taken} is the name of one of the AIs, please pick another. The AIs keep their names from game to game: {String.Join(", ", reserved)}."""
+    let humanNames =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Person name -> Some name
+            | _ -> None
         )
-    | None -> ()
 
-    // The first free seat goes to Sage and the rest to the bots, so a table the
-    // humans fill has no Sage
-    let sageSeated = humanNames.Length < playerSlots
+    let sageSeated = seats |> List.contains Seat.Sage
 
     // A seed is drawn even when none is given, so that the game can be dealt
-    // again from what is said at the end. The lineup is shuffled on a Random of
-    // its own, because Sage can only work out the seed of a Random that has
-    // drawn nothing by the time the table is seated
+    // again from what is said at the end
     let seed = seed |> Option.defaultWith (fun () -> Random.Shared.Next())
     let random = Random(seed)
-    let shuffler = Random(seed)
 
     let paceMs = defaultArg pace paceMilliseconds
-
-    let drawn =
-        bots
-        |> List.sortBy (fun _ -> shuffler.Next())
-        |> List.take (playerSlots - humanNames.Length - (if sageSeated then 1 else 0))
 
     // Bots aim their action cards at random and the humans are asked. Sage's
     // labels name no decider but Sage, which answers for its seat itself
     let players =
-        (humanNames
-         |> List.map (fun name -> name, Strategy.Custom terminalPrompt, Targeting.ChoosesExternally terminalPrompt))
-        @ (if sageSeated then
-               [ sageName, Strategy.Custom sageName, Targeting.ChoosesExternally sageName ]
-           else
-               [])
-        @ (drawn
-           |> List.map (fun (name, strategy) -> name, strategy, Targeting.ChoosesRandomly))
-        |> List.sortBy (fun _ -> shuffler.Next())
-
-    // Some of the bots play strategies between the points of the default
-    // candidate grid, which no study over it could ever name, so Sage studies
-    // everyone over the grid and every bot's own strategy. Every bot aims at
-    // random, which the default policy grid holds, so it studies their aims
-    // over that grid alone
-    let strategies =
-        Inference.DefaultStrategyCandidates
-        @ (bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
+        seats
+        |> List.map (fun seat ->
+            match seat with
+            | Seat.Person name -> name, Strategy.Custom terminalPrompt, Targeting.ChoosesExternally terminalPrompt
+            | Seat.Sage -> sageName, Strategy.Custom sageName, Targeting.ChoosesExternally sageName
+            | Seat.Bot name -> name, List.find (fst >> (=) name) Bots |> snd, Targeting.ChoosesRandomly
+        )
 
     // What Sage knows of everyone before the game: every game played here
     // before, read before this game is kept. A timeline is read whole before it
@@ -499,7 +615,7 @@ let public Run
         seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
         && seated.Players
            |> List.forall (fun player ->
-               bots
+               Bots
                |> List.forall (fun (name, strategy) ->
                    player.Name <> name
                    || (player.Strategy, player.Targeting) = (strategy, Targeting.ChoosesRandomly)
@@ -524,7 +640,7 @@ let public Run
                                 match! host.Read game 0 with
                                 | Ok seated when studies seated ->
                                     let! instants = host.ReadGame game
-                                    return Some(game, AsyncSeq.ofSeq instants)
+                                    return Some(game, instants)
                                 | _ -> return None
                             with _ ->
                                 return None
@@ -532,43 +648,7 @@ let public Run
                         maxDegreeOfParallelism = Environment.ProcessorCount
                     )
 
-                // The games of a day are a sitting, whose sides carry from one
-                // game into the next, and every other day is over, so what it
-                // showed of anyone's sides is forgotten. A game not named for
-                // when it started is a sitting of its own. A day is read off a
-                // name as written, as this game's will be. Every game is
-                // studied with 10% of each choice out of character, as Sage
-                // scores the game it plays
-                let today = DateTime.Now.ToString "yyyy-MM-dd"
-
-                let dayOf (game: string) : string =
-                    match
-                        DateTime.TryParseExact(
-                            game,
-                            "yyyy-MM-ddTHH-mm-ss",
-                            Globalization.CultureInfo.CurrentCulture,
-                            Globalization.DateTimeStyles.None
-                        )
-                    with
-                    | true, _ -> game.Substring(0, today.Length)
-                    | false, _ -> game
-
-                let sittings = timelines |> Array.choose id |> Array.groupBy (fst >> dayOf)
-                let over, current = sittings |> Array.partition (fun (day, _) -> day <> today)
-                let! nobody =
-                    Study.OfTimelinesWith strategies Inference.DefaultTargetingCandidates []
-
-                let! studied =
-                    over
-                    |> AsyncSeq.ofSeq
-                    |> AsyncSeq.foldAsync
-                        (fun study (_, sitting) -> async {
-                            let! studied = Study.ContinueWith 0.1 (Array.map snd sitting) study
-                            return Study.Conclude studied
-                        })
-                        nobody
-
-                return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
+                return! StudyOf(Array.choose id timelines)
             }
         else
             async.Return Study.Nothing
