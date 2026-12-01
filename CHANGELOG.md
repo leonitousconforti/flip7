@@ -1,4 +1,24 @@
 # Changelog
+## 0.3.4 (2026-12-01)
+
+### Features
+
+#### Count busts, seats and wins in the timeline stats
+
+`TimelineStats.Stats` counts how many times each player busted by round, who sat
+at the game and who won it. Aggregated over several games, `Seated` and `Won`
+become the share of the games each player sat at and won.
+
+#### Read and delete whole games through the host
+
+- `Mvu.Host.ReadGame` reads every instant of a game kept so far, which Sage's
+  study now uses.
+- `Mvu.Host.Delete` deletes a game. The terminal renames its directory out of
+  the listing before deleting it, so a failed delete never lists half a game,
+  and the browser deletes its instants in one IndexedDB transaction.
+- `Mvu.run` returns the model a program finished on beside the subscription's
+  handle.
+
 ## 0.3.3 (2026-12-01)
 
 ### Fixes
