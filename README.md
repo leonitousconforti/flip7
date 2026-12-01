@@ -98,15 +98,13 @@ the one highlighted when none are, once `y` confirms it.
 `ui/web` runs the menu and everything in it in a browser, drawn on a canvas, with
 the engine and Sage compiled to WebAssembly on a thread per core. Each push to
 main publishes it to <https://leonitousconforti.github.io/flip7/web/>. Run
-`dotnet run --project ui/web` and open the address it prints in Chrome. The
-address alone opens the menu. `?play=You&play=A%20Friend` takes seats at a table
-straight away, `?player=Alice,HitUntilScore%2025,PlaysSpitefully` simulates a
-game with each player given seated, and `seed`, `pace` and `cacheCapacity` work
-as in the terminal app.
+`dotnet run --project ui/web` and open the address it prints in Chrome. The page
+opens the menu, and `pace` and `cacheCapacity` in its address work as in the
+terminal app.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
-Sage studies the games played in any tab. `?replay=<game>` replays one, following
-it while another tab still plays it, and `?delete` lists them to delete any.
+Sage studies the games played in any tab, and the menu's replay follows a game
+while another tab still plays it.
 
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into
@@ -129,5 +127,5 @@ While working on the page, `dotnet watch --no-hot-reload --project ui/web` serve
 it like `dotnet run` and rebuilds it whenever its F#, its TypeScript or
 `index.html` changes, and the open page reloads itself. F# can't be hot
 reloaded, so every F# change restarts the page anyway, and with hot reload on
-`dotnet watch` would not rebuild for the TypeScript. A reload starts a new game,
-so keep `seed` in the address to deal the same one again.
+`dotnet watch` would not rebuild for the TypeScript. A reload opens the menu
+again.
