@@ -174,4 +174,5 @@ let public Run
             Key = fun key -> Pressed key.Key
             Tick = Tick
         }
+        |> Async.Ignore
 }

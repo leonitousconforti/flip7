@@ -516,15 +516,6 @@ let public Run
                 | 1 -> host.Show "Sage is reading the game played here before..."
                 | count -> host.Show $"Sage is reading the {count} games played here before..."
 
-                let rec readFrom (game: string) (index: int) (read: Instant list) : Async<Instant list> = async {
-                    match! host.Exists game index with
-                    | false -> return List.rev read
-                    | true ->
-                        match! host.Read game index with
-                        | Ok instant -> return! readFrom game (index + 1) (instant :: read)
-                        | Error error -> return raise error
-                }
-
                 let! timelines =
                     Async.Parallel(
                         games
@@ -532,7 +523,7 @@ let public Run
                             try
                                 match! host.Read game 0 with
                                 | Ok seated when studies seated ->
-                                    let! instants = readFrom game 1 [ seated ]
+                                    let! instants = host.ReadGame game
                                     return Some(game, AsyncSeq.ofSeq instants)
                                 | _ -> return None
                             with _ ->
@@ -723,7 +714,7 @@ let public Run
                 }
                 |> Async.Start
 
-    let! driver =
+    let! _, driver =
         Mvu.run host {
             Init = init
             Update = update

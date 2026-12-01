@@ -43,4 +43,8 @@ public static partial class Page
     /// </summary>
     [JSImport("globalThis.flip7.keep")]
     public static partial Task Keep(string game, int index, string json);
+
+    /// <summary>Forgets a game: every instant of it kept.</summary>
+    [JSImport("globalThis.flip7.forget")]
+    public static partial Task Delete(string game);
 }

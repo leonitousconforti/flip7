@@ -77,3 +77,10 @@ export async function keep(
     const instant = JSON.parse(json);
     await transact("readwrite", (instants) => instants.put(instant, key));
 }
+
+// Every key of a game sorts between its game's name with the lowest index and
+// with the highest
+export async function forget(game: string): Promise<void> {
+    const keys = IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
+    await transact("readwrite", (instants) => instants.delete(keys));
+}
