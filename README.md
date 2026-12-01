@@ -79,11 +79,11 @@ the replay comes back to the list.
 The menu's run inference lists the games under `timelines/` too. Space picks a
 game and `a` picks them all, and below the list are the stats of the games
 picked: how many rounds a game lasted, and for each player the games they sat at
-and won, and their points, flip7s, busts and decisions per game. Enter reads how
-everyone plays in them, as Sage studies the games played before its own: for
-each player, the three strategies that best explain their decisions to hit or
-stand and the three targetings that best explain whom they aim at, beside what
-they were seated declaring, if anything.
+and won, their win rate, and their points, flip7s, busts and decisions per game.
+Enter reads how everyone plays in them, as Sage studies the games played before
+its own: for each player, the three strategies that best explain their decisions
+to hit or stand and the three targetings that best explain whom they aim at,
+beside what they were seated declaring, if anything.
 
 ## In a browser
 

@@ -342,9 +342,9 @@ let public RenderGames (games: string list) (seats: Map<string, Result<string li
 /// The games kept, newest first, for some to be picked to run inference on,
 /// and the stats of those picked once each is read whole: how many games they
 /// are and how many rounds each lasted, and for each player, the games they
-/// sat at and won, and per game they sat at, their points, flip7s, busts and
-/// decisions to hit or stand. Some picked games may still be being read, and
-/// some may not have been read at all
+/// sat at and won, the share of those they won, and per game they sat at,
+/// their points, flip7s, busts and decisions to hit or stand. Some picked games
+/// may still be being read, and some may not have been read at all
 let public RenderPicks
     (games: string list)
     (seats: Map<string, Result<string list, string>>)
@@ -396,10 +396,11 @@ let public RenderPicks
     let table = [
         if counted > 0u then
             sprintf
-                "%s%5s %5s %8s %8s %7s %11s"
+                "%s%5s %5s %9s %8s %8s %7s %11s"
                 (padRight 14 "player")
                 "games"
                 "won"
+                "win rate"
                 "points"
                 "flip7s"
                 "busts"
@@ -414,11 +415,14 @@ let public RenderPicks
                 let perGame (byRound: Map<uint, Map<string, float>>) = total byRound name / seated
                 let won = stats.Won |> Map.tryFind name |> Option.defaultValue 0.0
 
+                // Both are shares of the games picked, so their ratio is the
+                // share won of the games sat at
                 sprintf
-                    "%s%5.0f %5.0f %8.1f %8.2f %7.2f %11.1f"
+                    "%s%5.0f %5.0f %8.0f%% %8.1f %8.2f %7.2f %11.1f"
                     (padRight 14 (fit 14 name))
                     (seated * float counted)
                     (won * float counted)
+                    (won / seated * 100.0)
                     (perGame stats.Points)
                     (perGame stats.Flip7s)
                     (perGame stats.Busts)

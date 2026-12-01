@@ -13,9 +13,9 @@ open a menu to play, simulate or replay a game, or run inference on games kept.
 - Replay lists the games kept, newest first, with who was seated at each, read
   off its first instant. Quitting a replay comes back to the list.
 - Run inference lists them too, with the stats of the games picked: rounds a
-  game, and each player's games, wins, points, flip7s, busts and decisions. It
-  then shows each player's three likeliest strategies and targetings, studied as
-  Sage studies the games before its own.
+  game, and each player's games, wins, win rate, points, flip7s, busts and
+  decisions. It then shows each player's three likeliest strategies and
+  targetings, studied as Sage studies the games before its own.
 - The web app no longer simulates a game when the address names nobody;
   `?player=` still does.
 - `Play.Run` takes a table of `Play.Seat`s, which `Play.Lineup` deals from names
