@@ -156,8 +156,8 @@ module public Persistence =
         /// RoundEnded instant belongs to the round it closes.
         /// </summary>
         member public snapshot.RoundOf(cursor: int) : int =
-            1
-            + (snapshot.RoundEnds |> List.filter (fun index -> index < cursor) |> List.length)
+            (snapshot.RoundEnds |> List.filter (fun index -> index < cursor) |> List.length)
+            + 1
 
         /// <summary>
         /// The index of the nearest RoundEnded instant strictly after the
