@@ -8,10 +8,10 @@ automatically end the round for everyone and score 15 bonus points. However, if
 you ever draw a second card with the same number as one already in your line,
 you bust and are out of the round, scoring nothing.
 
-The terminal app has three modes: an interactive game you play against the AIs,
-a simulator that plays out a full game with scripted strategies, and a replay
-viewer for scrubbing a recorded game. Each one is best suited with a 80x24
-terminal.
+The terminal app has four modes: an interactive game you play against the AIs,
+a simulator that plays out a full game with scripted strategies, a replay viewer
+for scrubbing a recorded game, and a list of the recorded games to delete any of
+them. Each one is best suited with a 80x24 terminal.
 
 ## Play
 
@@ -65,6 +65,13 @@ between rounds, Home and End snap to the ends, and the final instant names the
 winner. Simulated games are written under `timelines/`, so `dotnet run --project
 ui/terminal -- replay <directory>` reopens one later.
 
+## Delete games
+
+Run `dotnet run --project ui/terminal -- delete` to list the games under
+`timelines/`, newest first, with who was seated at each. Space picks a game and
+`a` picks them all, and Enter deletes those picked, or the one highlighted when
+none are, once `y` confirms it.
+
 ## In a browser
 
 `ui/web` runs play, simulate and replay in a browser, drawn on a canvas, with the
@@ -76,8 +83,9 @@ game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
 given, and `seed`, `pace` and `cacheCapacity` work as in the terminal app.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
-Sage studies the games played in any tab. `?replay` lists them and
-`?replay=<game>` replays one, following it while another tab still plays it.
+Sage studies the games played in any tab. `?replay` lists them,
+`?replay=<game>` replays one, following it while another tab still plays it, and
+`?delete` lists them to delete any.
 
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into
