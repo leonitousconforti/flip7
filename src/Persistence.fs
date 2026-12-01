@@ -149,7 +149,7 @@ module public Persistence =
         /// <summary>
         /// What a store knows before it has ingested anything.
         /// </summary>
-        static member public Empty: Snapshot = { Count = 0; IsComplete = false; RoundEnds = [] }
+        static member public Empty: Snapshot = { Count = 0; IsComplete = false; RoundEnds = List.empty }
 
         /// <summary>
         /// The round number, starting at 1, of the instant at the cursor. A
