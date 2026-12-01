@@ -87,9 +87,9 @@ module public rec Strategy =
     /// player being asked), the player, the other players still in the round,
     /// the players who already stood, busted, or were frozen this round, and
     /// the decks: exactly 0 or 1 for a strategy that decides, and the chance
-    /// for one that rolls a die. Shared with Inference so that a fitted strategy
-    /// and a played one cannot drift apart. Custom has no rule here and raises
-    /// InvalidOperationException.
+    /// for one that rolls a die. Shared with Inference so that a fitted
+    /// strategy and a played one cannot drift apart. Custom has no rule here
+    /// and raises InvalidOperationException.
     /// </summary>
     let internal HitProbability
         (strategy: Strategy)
@@ -114,25 +114,23 @@ module public rec Strategy =
             let unseen = player.Hand |> List.fold Deck.Decrement Deck.Full
             hitsIf (Simulation.probabilityToBust unseen Deck.Empty player.Hand onlyPlayer < threshold)
         | Strategy.SoftHitUntilScore(threshold, temperature) ->
-            1.0
-            / (1.0 + exp ((float (Hand.Score player.Hand) - float threshold) / temperature))
+            let score = player.Hand |> Hand.Score |> float
+            1.0 / (1.0 + exp ((score - float threshold) / temperature))
         | Strategy.HitUntilTotal target -> hitsIf (player.FirmScore + Hand.Score player.Hand < target)
         | Strategy.HitUntilUniqueValues threshold -> hitsIf (uint (Hand.UniqueValueCards player.Hand) < threshold)
         | Strategy.ChasesFlip7(chased, uniques) ->
-            hitsIf (
-                uint (Hand.UniqueValueCards player.Hand) >= uniques
-                || Hand.Score player.Hand < chased
-            )
+            let score = player.Hand |> Hand.Score
+            let unique = player.Hand |> Hand.UniqueValueCards |> uint
+            hitsIf (unique >= uniques || score < chased)
         | Strategy.EmboldenedBySecondChance threshold ->
-            hitsIf (
-                List.contains (ActionCard Card.SecondChance) player.Hand
-                || Hand.Score player.Hand < threshold
-            )
+            let score = player.Hand |> Hand.Score
+            let hasSecondChance = player.Hand |> List.contains (ActionCard Card.SecondChance)
+            hitsIf (hasSecondChance || score < threshold)
         | Strategy.HitWhileBehindLeader margin ->
-            let leader =
-                otherPlayers @ finishedPlayers |> List.map Player.Showing |> List.fold max 0u
-
-            hitsIf (player.FirmScore + Hand.Score player.Hand < leader + margin)
+            let score = player.Hand |> Hand.Score
+            let allPlayers = otherPlayers @ finishedPlayers
+            let leader = allPlayers |> List.map Player.Showing |> List.fold max 0u
+            hitsIf (player.FirmScore + score < leader + margin)
         | Strategy.StandsAfterTurn turns -> hitsIf (turn <= turns)
         | Strategy.PlaysLikeAHuman caution -> HumanHitProbability caution player otherPlayers finishedPlayers
         | Strategy.MaximizesExpectedValue -> hitsIf (Simulation.expectedValueOfHit deck discards player.Hand > 0.0)
