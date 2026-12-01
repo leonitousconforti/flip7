@@ -8,10 +8,11 @@ automatically end the round for everyone and score 15 bonus points. However, if
 you ever draw a second card with the same number as one already in your line,
 you bust and are out of the round, scoring nothing.
 
-The terminal app has four modes: an interactive game you play against the AIs,
+The terminal app has five modes: an interactive game you play against the AIs,
 a simulator that plays out a full game with scripted strategies, a replay viewer
-for scrubbing a recorded game, and a list of the recorded games to delete any of
-them. Each one is best suited with a 80x24 terminal.
+for scrubbing a recorded game, inference on recorded games to read how everyone
+plays in them, and a list of the recorded games to delete any of them. Each one
+is best suited with a 80x24 terminal.
 
 ## Play
 
@@ -64,6 +65,18 @@ unfolds. The left and right arrows step instant by instant, up and down jump
 between rounds, Home and End snap to the ends, and the final instant names the
 winner. Simulated games are written under `timelines/`, so `dotnet run --project
 ui/terminal -- replay <directory>` reopens one later.
+
+## Inference
+
+Run `dotnet run --project ui/terminal -- inference` to list the games under
+`timelines/`, newest first, with who was seated at each. Space picks a game and
+`a` picks them all, and below the list are the stats of the games picked: how
+many rounds a game lasted, and for each player the games they sat at and won,
+their win rate, and their points, flip7s, busts and decisions per game. Enter
+reads how everyone plays in them, as Sage studies the games played before its
+own: for each player, the three strategies that best explain their decisions to
+hit or stand and the three targetings that best explain whom they aim at, beside
+what they were seated declaring, if anything.
 
 ## Delete games
 

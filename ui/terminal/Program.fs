@@ -60,11 +60,21 @@ type public DeleteArgs =
             match this with
             | DeleteArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
 
+[<RequireQualifiedAccess>]
+type public InferenceArgs =
+    | [<MainCommand; Unique>] Directory of directory: string
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | InferenceArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
+
 type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
     | [<CliPrefix(CliPrefix.None)>] Delete of ParseResults<DeleteArgs>
+    | [<CliPrefix(CliPrefix.None)>] Inference of ParseResults<InferenceArgs>
 
     interface IArgParserTemplate with
         member this.Usage =
@@ -73,6 +83,8 @@ type public Arguments =
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
             | Delete _ -> "list the recorded games, with who was seated at each, to delete any of them"
+            | Inference _ ->
+                "list the recorded games, with who was seated at each and their stats, to read how everyone plays in any of them"
 
 let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
@@ -139,6 +151,10 @@ let main args =
     | Some(Delete delete) ->
         let root = delete.GetResult(DeleteArgs.Directory, defaultValue = "timelines")
         withConsole (Delete.Run(ConsoleHost.at root))
+        0
+    | Some(Inference inference) ->
+        let root = inference.GetResult(InferenceArgs.Directory, defaultValue = "timelines")
+        withConsole (Inference.Run(ConsoleHost.at root))
         0
     | None ->
         eprintfn "%s" (parser.PrintUsage())
