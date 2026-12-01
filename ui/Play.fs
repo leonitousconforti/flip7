@@ -233,7 +233,7 @@ type private Model = {
     Editor: Editor.Model option
     // The newest instant shown; the screen is always a view of its frame
     Cursor: int
-    Snapshot: int * bool * int list
+    Snapshot: Persistence.Snapshot
     Frame: Result<Instant, exn> option
     // The index of the one in-flight frame read: declaring it here is what
     // requests it, and the cursor never advances past an unread frame
@@ -250,7 +250,7 @@ type private Msg =
     | Pressed of Mvu.Key
     | Prompted of Prompt
     | Aiming of Aim
-    | Refreshed of (int * bool * int list)
+    | Refreshed of Persistence.Snapshot
     | Loaded of index: int * result: Result<Instant, exn>
     | Quitted
     | Tick
@@ -267,7 +267,7 @@ let private init: Model = {
     AskedAt = Map.empty
     Editor = None
     Cursor = 0
-    Snapshot = 0, false, []
+    Snapshot = Persistence.Snapshot.Empty
     Frame = None
     Reading = None
     Refreshing = false
@@ -329,8 +329,11 @@ let private parked (model: Model) : string option =
 
 // The game is over once the final instant of a complete timeline has been shown
 let private gameOver (model: Model) : bool =
-    let count, isComplete, _ = model.Snapshot
-    isComplete && count > 0 && showing model = Some(count - 1)
+    let snapshot = model.Snapshot
+
+    snapshot.IsComplete
+    && snapshot.Count > 0
+    && showing model = Some(snapshot.Count - 1)
 
 // The editor's players come from the prompt in rotation order, but its rows
 // follow the shown frame's order, which the store already emits seated
@@ -352,14 +355,13 @@ let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
     | Tick ->
-        let count, _, _ = model.Snapshot
         let model = { model with Refreshing = true }
 
         // No guard against advancing past an open prompt is needed: the engine
         // is suspended at the ask, so no instant past it exists yet
         if model.Reading.IsSome then
             model
-        elif model.Cursor < count - 1 then
+        elif model.Cursor < model.Snapshot.Count - 1 then
             // The store meters ingestion to the pace, so chasing the newest
             // instant is what unfolds the game at watchable speed
             {
@@ -370,10 +372,10 @@ let private update (msg: Msg) (model: Model) : Model =
         else
             model
 
-    | Refreshed((count', _, _) as snapshot) ->
+    | Refreshed snapshot ->
         let model' = { model with Snapshot = snapshot; Refreshing = false }
 
-        if count' > 0 && model.Frame.IsNone && model.Reading.IsNone then
+        if snapshot.Count > 0 && model.Frame.IsNone && model.Reading.IsNone then
             // The first instants arrived: fetch the cursor's frame
             { model' with Reading = Some model.Cursor }
         else
@@ -483,8 +485,6 @@ let private effects (before: Model) (after: Model) : Effect list = [
 ]
 
 let private viewKey (model: Model) =
-    let _, _, roundEnds = model.Snapshot
-
     model.Editor,
     asking model,
     aiming model,
@@ -492,7 +492,7 @@ let private viewKey (model: Model) =
     model.Choice,
     gameOver model,
     model.Frame,
-    Persistence.TimelineStore.RoundOf roundEnds model.Cursor
+    model.Snapshot.RoundOf model.Cursor
 
 let private promptFooter (prompt: Prompt) : string =
     let bust =
@@ -535,8 +535,7 @@ let private view (game: string) (model: Model) : string =
         | None -> ""
         | Some(Error error) -> RenderError game model.Snapshot model.Cursor error
         | Some(Ok instant) ->
-            let _, _, roundEnds = model.Snapshot
-            let round = Persistence.TimelineStore.RoundOf roundEnds model.Cursor
+            let round = model.Snapshot.RoundOf model.Cursor
             let prompting = parked model
             let aimedAt = aiming model |> Option.map (fun aim -> (chosen model aim).Name)
 

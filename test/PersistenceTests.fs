@@ -175,8 +175,8 @@ let private answered (question: Async<'T>) : 'T =
 // until they satisfy isReady
 let private awaitSnapshot
     (store: Persistence.TimelineStore)
-    (isReady: int * bool * int list -> bool)
-    : int * bool * int list =
+    (isReady: Persistence.Snapshot -> bool)
+    : Persistence.Snapshot =
     let clock = Stopwatch.StartNew()
 
     let rec poll () =
@@ -208,7 +208,7 @@ let ``a store over a written game knows every instant, where each round ends, an
                 emitPlayersInSeatedOrder = true
             )
 
-        let count, _, roundEnds = awaitSnapshot store (fun (_, isComplete, _) -> isComplete)
+        let snapshot = awaitSnapshot store _.IsComplete
 
         let roundEndedAt =
             game
@@ -216,8 +216,8 @@ let ``a store over a written game knows every instant, where each round ends, an
             |> List.filter (fun (_, instant) -> instant.Event.IsRoundEnded)
             |> List.map fst
 
-        Assert.Equal(game.Length, count)
-        Assert.Equal<int list>(roundEndedAt, roundEnds)
+        Assert.Equal(game.Length, snapshot.Count)
+        Assert.Equal<int list>(roundEndedAt, snapshot.RoundEnds)
 
         // An instant is stored with the next player to act first, and the
         // store hands it out with everyone in the order the TableSeated
@@ -256,7 +256,7 @@ let ``a store over a written game knows every instant, where each round ends, an
 
         // A read that fails must not take the agent down with it, or every
         // later question would go unanswered
-        Assert.Equal((count, true, roundEnds), answered store.Snapshot)
+        Assert.Equal(snapshot, answered store.Snapshot)
     )
 
 [<Fact>]
@@ -271,9 +271,8 @@ let ``a store tails a timeline that is still being written`` () =
         let afterEachWrite =
             Persistence.WriteTimelineLazy directory (AsyncSeq.ofSeq game)
             |> AsyncSeq.mapi (fun index _ ->
-                let count, isComplete, _ =
-                    awaitSnapshot store (fun (count, _, _) -> int64 count > index)
-                count, isComplete
+                let snapshot = awaitSnapshot store (fun snapshot -> int64 snapshot.Count > index)
+                snapshot.Count, snapshot.IsComplete
             )
             |> played
 
@@ -300,7 +299,7 @@ let ``a store that reads an instant before ingesting it still caches the instant
         Assert.Equal(Ok game[1], answered (store.Read 1))
 
         writeAll (Persistence.WriteTimelineLazyFrom directory 0) [ game.Head ]
-        awaitSnapshot store (fun (count, _, _) -> count = game.Length) |> ignore
+        awaitSnapshot store (fun snapshot -> snapshot.Count = game.Length) |> ignore
 
         // With the instants gone from disk, only the cache can answer.
         // Ingesting 1 again made it more recently used than 0, so ingesting 2
@@ -352,11 +351,11 @@ let ``a store over functions that throw asks again whether an instant exists and
 
     // Had the store skipped the first round's end as unreadable rather than
     // asking again, it would be missing from the round ends
-    let count, _, roundEnds = awaitSnapshot store (fun (_, isComplete, _) -> isComplete)
+    let snapshot = awaitSnapshot store _.IsComplete
 
     Assert.True(hasThrown.Value)
-    Assert.Equal(game.Length, count)
-    Assert.Equal<int list>(roundEndedAt, roundEnds)
+    Assert.Equal(game.Length, snapshot.Count)
+    Assert.Equal<int list>(roundEndedAt, snapshot.RoundEnds)
 
     match answered (store.Read 1) with
     | Ok instant -> failwith $"read {instant.Event} through a read that throws"
@@ -367,29 +366,16 @@ let ``a store over functions that throw asks again whether an instant exists and
 [<Fact>]
 let ``round navigation counts a RoundEnded in the round it closes and moves strictly past the cursor`` () =
     // Rounds end at instants 4 and 9, and 12 is the newest instant known
-    let roundEnds = [ 4; 9 ]
-    let newest = 12
+    let snapshot: Persistence.Snapshot = { Count = 13; IsComplete = false; RoundEnds = [ 4; 9 ] }
 
     // A RoundEnded is the last instant of its round, and the next round starts
     // on the instant after it
-    Assert.Equal<int list>(
-        [ 1; 1; 2; 2; 3 ],
-        [ 0; 4; 5; 9; 10 ]
-        |> List.map (fun cursor -> Persistence.TimelineStore.RoundOf roundEnds cursor)
-    )
+    Assert.Equal<int list>([ 1; 1; 2; 2; 3 ], [ 0; 4; 5; 9; 10 ] |> List.map snapshot.RoundOf)
 
     // Forward from a RoundEnded goes on to the next one rather than staying
     // put, and past the last one it stops at the newest instant
-    Assert.Equal<int list>(
-        [ 4; 9; 12; 12 ],
-        [ 0; 4; 9; 11 ]
-        |> List.map (fun cursor -> Persistence.TimelineStore.NextRoundEnded roundEnds newest cursor)
-    )
+    Assert.Equal<int list>([ 4; 9; 12; 12 ], [ 0; 4; 9; 11 ] |> List.map snapshot.NextRoundEnded)
 
     // Back from a RoundEnded goes on to the one before it, and before the
     // first one it stops at the start of the timeline
-    Assert.Equal<int list>(
-        [ 9; 4; 0; 0 ],
-        [ 10; 9; 4; 2 ]
-        |> List.map (fun cursor -> Persistence.TimelineStore.PrevRoundEnded roundEnds cursor)
-    )
+    Assert.Equal<int list>([ 9; 4; 0; 0 ], [ 10; 9; 4; 2 ] |> List.map snapshot.PrevRoundEnded)

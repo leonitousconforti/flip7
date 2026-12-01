@@ -82,89 +82,85 @@ module public rec Strategy =
         1.0 / (1.0 + exp ((float (Hand.Score player.Hand) - threshold) / 3.0))
 
     /// <summary>
+    /// How likely a strategy is to hit, given the current turn (how many times
+    /// play has come around the table this round, counting from one for the
+    /// player being asked), the player, the other players still in the round,
+    /// the players who already stood, busted, or were frozen this round, and
+    /// the decks: exactly 0 or 1 for a strategy that decides, and the chance
+    /// for one that rolls a die. Shared with Inference so that a fitted
+    /// strategy and a played one cannot drift apart. Custom has no rule here
+    /// and raises InvalidOperationException.
+    /// </summary>
+    let internal HitProbability
+        (strategy: Strategy)
+        (turn: uint)
+        (player: Player)
+        (otherPlayers: Player list)
+        (finishedPlayers: Player list)
+        ((deck, discards): Deck * Deck)
+        : float =
+        let hitsIf (condition: bool) = if condition then 1.0 else 0.0
+        let onlyPlayer = List.isEmpty otherPlayers
+
+        match strategy with
+        | Strategy.AlwaysHits -> 1.0
+        | Strategy.AlwaysStands -> 0.0
+        | Strategy.RandomWithProbability probability -> probability
+        | Strategy.HitUntilScore threshold -> hitsIf (Hand.Score player.Hand < threshold)
+        | Strategy.HitUntilNumCards threshold -> hitsIf (uint player.Hand.Length < threshold)
+        | Strategy.HitUntilBustProbability threshold ->
+            hitsIf (Simulation.probabilityToBust deck discards player.Hand onlyPlayer < threshold)
+        | Strategy.HitUntilNaiveBustProbability threshold ->
+            let unseen = player.Hand |> List.fold Deck.Decrement Deck.Full
+            hitsIf (Simulation.probabilityToBust unseen Deck.Empty player.Hand onlyPlayer < threshold)
+        | Strategy.SoftHitUntilScore(threshold, temperature) ->
+            let score = player.Hand |> Hand.Score |> float
+            1.0 / (1.0 + exp ((score - float threshold) / temperature))
+        | Strategy.HitUntilTotal target -> hitsIf (player.FirmScore + Hand.Score player.Hand < target)
+        | Strategy.HitUntilUniqueValues threshold -> hitsIf (uint (Hand.UniqueValueCards player.Hand) < threshold)
+        | Strategy.ChasesFlip7(chased, uniques) ->
+            let score = player.Hand |> Hand.Score
+            let unique = player.Hand |> Hand.UniqueValueCards |> uint
+            hitsIf (unique >= uniques || score < chased)
+        | Strategy.EmboldenedBySecondChance threshold ->
+            let score = player.Hand |> Hand.Score
+            let hasSecondChance = player.Hand |> List.contains (ActionCard Card.SecondChance)
+            hitsIf (hasSecondChance || score < threshold)
+        | Strategy.HitWhileBehindLeader margin ->
+            let score = player.Hand |> Hand.Score
+            let allPlayers = otherPlayers @ finishedPlayers
+            let leader = allPlayers |> List.map Player.Showing |> List.fold max 0u
+            hitsIf (player.FirmScore + score < leader + margin)
+        | Strategy.StandsAfterTurn turns -> hitsIf (turn <= turns)
+        | Strategy.PlaysLikeAHuman caution -> HumanHitProbability caution player otherPlayers finishedPlayers
+        | Strategy.MaximizesExpectedValue -> hitsIf (Simulation.expectedValueOfHit deck discards player.Hand > 0.0)
+        | Strategy.Custom name ->
+            raise (
+                System.InvalidOperationException
+                    $"Custom {name} strategy is decided externally: it has to be added to a Decider via `Strategy.addHitOrStandStrategy` and simulated via `Timeline.SimulateWithDecider`, and has no likelihood to fit"
+            )
+
+    /// <summary>
     /// Evaluates a strategy using the given source of randomness, given the
     /// game so far (which no strategy reads), the current round number, the
-    /// current turn (how many times play has come around the table this round,
-    /// counting from one for the player being asked), the player, the other
-    /// players still in the round, the players who already stood, busted, or
-    /// were frozen this round, and the decks, returning whether to hit or
-    /// stand.
+    /// current turn, the player, the other players still in the round, the
+    /// players who already stood, busted, or were frozen this round, and the
+    /// decks, returning whether to hit or stand. Only a strategy that rolls a
+    /// die draws from the Random, once, and HitProbability decides the rest.
     /// </summary>
     let private DecideHitOrStandWith (random: System.Random) (strategy: Strategy) : HitOrStandDecider =
-        fun _history round turn player otherPlayers finishedPlayers decks ->
-            match strategy with
-            | Strategy.AlwaysHits -> Hit
-            | Strategy.AlwaysStands -> Stand
-            | Strategy.RandomWithProbability probability -> if random.NextDouble() < probability then Hit else Stand
-            | Strategy.HitUntilScore threshold -> if Hand.Score player.Hand < threshold then Hit else Stand
-            | Strategy.HitUntilNumCards threshold ->
-                if uint (List.length player.Hand) < threshold then
-                    Hit
-                else
-                    Stand
-            | Strategy.HitUntilBustProbability threshold ->
-                let deck, discards = decks
-                let onlyPlayer = List.isEmpty otherPlayers
-                if Simulation.probabilityToBust deck discards player.Hand onlyPlayer < threshold then
-                    Hit
-                else
-                    Stand
-            | Strategy.HitUntilNaiveBustProbability threshold ->
-                let unseen = player.Hand |> List.fold Deck.Decrement Deck.Full
-                let onlyPlayer = List.isEmpty otherPlayers
-                if Simulation.probabilityToBust unseen Deck.Empty player.Hand onlyPlayer < threshold then
-                    Hit
-                else
-                    Stand
-            | Strategy.SoftHitUntilScore(threshold, temperature) ->
-                let distance = float (Hand.Score player.Hand) - float threshold
-                let probability = 1.0 / (1.0 + exp (distance / temperature))
-                if random.NextDouble() < probability then Hit else Stand
-            | Strategy.HitUntilTotal target ->
-                if player.FirmScore + Hand.Score player.Hand < target then
-                    Hit
-                else
-                    Stand
-            | Strategy.HitUntilUniqueValues threshold ->
-                if uint (Hand.UniqueValueCards player.Hand) < threshold then
-                    Hit
-                else
-                    Stand
-            | Strategy.ChasesFlip7(score, uniques) ->
-                if uint (Hand.UniqueValueCards player.Hand) >= uniques then
-                    Hit
-                elif Hand.Score player.Hand < score then
-                    Hit
-                else
-                    Stand
-            | Strategy.EmboldenedBySecondChance threshold ->
-                if player.Hand |> List.contains (ActionCard Card.SecondChance) then
-                    Hit
-                elif Hand.Score player.Hand < threshold then
-                    Hit
-                else
-                    Stand
-            | Strategy.HitWhileBehindLeader margin ->
-                let total = player.FirmScore + Hand.Score player.Hand
-                let leader =
-                    otherPlayers @ finishedPlayers |> List.map Player.Showing |> List.fold max 0u
-                if total < leader + margin then Hit else Stand
-            | Strategy.StandsAfterTurn turns -> if turn <= turns then Hit else Stand
-            | Strategy.PlaysLikeAHuman caution ->
-                let probability = HumanHitProbability caution player otherPlayers finishedPlayers
-                if random.NextDouble() < probability then Hit else Stand
-            | Strategy.MaximizesExpectedValue ->
-                let deck, discards = decks
-                if Simulation.expectedValueOfHit deck discards player.Hand > 0.0 then
-                    Hit
-                else
-                    Stand
-            | Strategy.Custom name ->
-                raise (
-                    System.InvalidOperationException
-                        $"Custom {name} strategy should be added to a Decider via `Strategy.Decider.addHitOrStandStrategy` and then simulated via `Timeline.SimulateWithDecider`, not by DecideHitOrStandWith"
-                )
-            |> async.Return
+        fun _history _round turn player otherPlayers finishedPlayers decks ->
+            let probability =
+                HitProbability strategy turn player otherPlayers finishedPlayers decks
+
+            let hits =
+                match strategy with
+                | Strategy.RandomWithProbability _
+                | Strategy.SoftHitUntilScore _
+                | Strategy.PlaysLikeAHuman _ -> random.NextDouble() < probability
+                | _ -> probability = 1.0
+
+            async.Return(if hits then Hit else Stand)
 
     // The chance of busting on one card at or below which one who takes sides
     // gives the favoured player a deal3, and at or above which they give it to

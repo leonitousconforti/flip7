@@ -84,6 +84,35 @@ type public Card =
         with :? System.FormatException ->
             None
 
+    /// <summary>
+    /// Every card there is, once each, in Card's structural order: the
+    /// actions, then the modifiers, then the values.
+    /// </summary>
+    static member public All: Card list = [
+        ActionCard Card.Deal3
+        ActionCard Card.Freeze
+        ActionCard Card.SecondChance
+        ModifierCard Card.Plus2
+        ModifierCard Card.Plus4
+        ModifierCard Card.Plus6
+        ModifierCard Card.Plus8
+        ModifierCard Card.Plus10
+        ModifierCard Card.Double
+        ValueCard Card.Zero
+        ValueCard Card.One
+        ValueCard Card.Two
+        ValueCard Card.Three
+        ValueCard Card.Four
+        ValueCard Card.Five
+        ValueCard Card.Six
+        ValueCard Card.Seven
+        ValueCard Card.Eight
+        ValueCard Card.Nine
+        ValueCard Card.Ten
+        ValueCard Card.Eleven
+        ValueCard Card.Twelve
+    ]
+
     member public self.Value: ScoreBuckets =
         match self with
         | ActionCard _ -> ScoreBuckets.Zero

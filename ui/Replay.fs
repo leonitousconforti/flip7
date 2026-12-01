@@ -6,7 +6,7 @@ open Flip7
 
 type private Model = {
     Cursor: int
-    Snapshot: int * bool * int list
+    Snapshot: Persistence.Snapshot
     // The cursor frame: None renders as loading until its read lands
     Frame: Result<Instant, exn> option
     // The index of the one in-flight frame read: declaring it here is what
@@ -25,7 +25,7 @@ type private Model = {
     // first snapshot through the same path as every later one
     static member Init: Model = {
         Cursor = 0
-        Snapshot = 0, false, []
+        Snapshot = Persistence.Snapshot.Empty
         Frame = None
         Reading = None
         Refreshing = false
@@ -34,7 +34,7 @@ type private Model = {
 
 type private Msg =
     | Pressed of ConsoleKey
-    | Refreshed of (int * bool * int list)
+    | Refreshed of Persistence.Snapshot
     | Loaded of index: int * result: Result<Instant, exn>
     | Tick
 
@@ -42,26 +42,24 @@ type private Effect =
     | RefreshSnapshot
     | ReadFrame of index: int
 
-let private moveCursor (roundEnds: int list) (newest: int) (cursor: int) (key: ConsoleKey) : int option =
+let private moveCursor (snapshot: Persistence.Snapshot) (cursor: int) (key: ConsoleKey) : int option =
     match key with
     | ConsoleKey.Q -> None
     | ConsoleKey.Escape -> None
     | ConsoleKey.LeftArrow -> Some(max 0 (cursor - 1))
-    | ConsoleKey.RightArrow -> Some(min newest (cursor + 1))
-    | ConsoleKey.UpArrow -> Some(Persistence.TimelineStore.NextRoundEnded roundEnds newest cursor)
-    | ConsoleKey.PageUp -> Some(Persistence.TimelineStore.NextRoundEnded roundEnds newest cursor)
-    | ConsoleKey.DownArrow -> Some(Persistence.TimelineStore.PrevRoundEnded roundEnds cursor)
-    | ConsoleKey.PageDown -> Some(Persistence.TimelineStore.PrevRoundEnded roundEnds cursor)
-    | ConsoleKey.End -> Some newest
+    | ConsoleKey.RightArrow -> Some(min (snapshot.Count - 1) (cursor + 1))
+    | ConsoleKey.UpArrow -> Some(snapshot.NextRoundEnded cursor)
+    | ConsoleKey.PageUp -> Some(snapshot.NextRoundEnded cursor)
+    | ConsoleKey.DownArrow -> Some(snapshot.PrevRoundEnded cursor)
+    | ConsoleKey.PageDown -> Some(snapshot.PrevRoundEnded cursor)
+    | ConsoleKey.End -> Some(snapshot.Count - 1)
     | ConsoleKey.Home -> Some 0
     | _ -> Some cursor
 
 let private update (msg: Msg) (model: Model) : Model =
-    let count, _, roundEnds = model.Snapshot
-
     match msg with
     | Pressed key ->
-        match moveCursor roundEnds (count - 1) model.Cursor key with
+        match moveCursor model.Snapshot model.Cursor key with
         | None -> { model with Quit = true }
         | Some cursor ->
             let cursor = max 0 cursor
@@ -78,11 +76,11 @@ let private update (msg: Msg) (model: Model) : Model =
               }
             | Some _ -> { model with Cursor = cursor; Frame = None }
 
-    | Refreshed((count', isComplete', _) as snapshot) ->
+    | Refreshed snapshot ->
         let model' = { model with Snapshot = snapshot; Refreshing = false }
-        if count' = 0 && isComplete' then
+        if snapshot.Count = 0 && snapshot.IsComplete then
             { model' with Quit = true }
-        elif count' > 0 && model.Frame.IsNone && model.Reading.IsNone then
+        elif snapshot.Count > 0 && model.Frame.IsNone && model.Reading.IsNone then
             { model' with Reading = Some model.Cursor }
         else
             model'
@@ -106,14 +104,11 @@ let private effects (before: Model) (after: Model) : Effect list = [
 ]
 
 let private viewKey (model: Model) =
-    let count, _, _ = model.Snapshot
-    let loading = count > 0 && model.Frame.IsNone
+    let loading = model.Snapshot.Count > 0 && model.Frame.IsNone
     model.Cursor, model.Snapshot, model.Frame, (if loading then Spinner.Spin() else 0L)
 
 let private view (source: string) (model: Model) : string =
-    let count, _, _ = model.Snapshot
-
-    if count > 0 then
+    if model.Snapshot.Count > 0 then
         match model.Frame with
         | Some(Ok instant) -> RenderTable source model.Snapshot model.Cursor instant
         | Some(Error error) -> RenderError source model.Snapshot model.Cursor error

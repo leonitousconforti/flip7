@@ -10,31 +10,7 @@ module public Deck =
     /// <summary>
     /// The empty deck.
     /// </summary>
-    let public Empty: Deck =
-        Map.ofList [
-            ValueCard Card.Zero, 0u
-            ValueCard Card.One, 0u
-            ValueCard Card.Two, 0u
-            ValueCard Card.Three, 0u
-            ValueCard Card.Four, 0u
-            ValueCard Card.Five, 0u
-            ValueCard Card.Six, 0u
-            ValueCard Card.Seven, 0u
-            ValueCard Card.Eight, 0u
-            ValueCard Card.Nine, 0u
-            ValueCard Card.Ten, 0u
-            ValueCard Card.Eleven, 0u
-            ValueCard Card.Twelve, 0u
-            ModifierCard Card.Plus2, 0u
-            ModifierCard Card.Plus4, 0u
-            ModifierCard Card.Plus6, 0u
-            ModifierCard Card.Plus8, 0u
-            ModifierCard Card.Plus10, 0u
-            ModifierCard Card.Double, 0u
-            ActionCard Card.Deal3, 0u
-            ActionCard Card.Freeze, 0u
-            ActionCard Card.SecondChance, 0u
-        ]
+    let public Empty: Deck = Card.All |> List.map (fun card -> card, 0u) |> Map.ofList
 
     /// <summary>
     /// The full deck.

@@ -135,9 +135,51 @@ module public Persistence =
             yield maybeInstant |> Result.defaultWith (fun exn -> raise exn)
     }
 
+    /// <summary>
+    /// What a TimelineStore knows of its timeline at a moment: how many
+    /// instants it has ingested, whether the game is over, and the ascending
+    /// indices of the RoundEnded instants among them.
+    /// </summary>
+    type public Snapshot = {
+        Count: int
+        IsComplete: bool
+        RoundEnds: int list
+    } with
+
+        /// <summary>
+        /// What a store knows before it has ingested anything.
+        /// </summary>
+        static member public Empty: Snapshot = { Count = 0; IsComplete = false; RoundEnds = List.empty }
+
+        /// <summary>
+        /// The round number, starting at 1, of the instant at the cursor. A
+        /// RoundEnded instant belongs to the round it closes.
+        /// </summary>
+        member public snapshot.RoundOf(cursor: int) : int =
+            (snapshot.RoundEnds |> List.filter (fun index -> index < cursor) |> List.length)
+            + 1
+
+        /// <summary>
+        /// The index of the nearest RoundEnded instant strictly after the
+        /// cursor, or the newest instant when that round has not ended yet.
+        /// </summary>
+        member public snapshot.NextRoundEnded(cursor: int) : int =
+            snapshot.RoundEnds
+            |> List.tryFind (fun index -> index > cursor)
+            |> Option.defaultValue (snapshot.Count - 1)
+
+        /// <summary>
+        /// The index of the nearest RoundEnded instant strictly before the
+        /// cursor, or the start of the timeline when there is none.
+        /// </summary>
+        member public snapshot.PrevRoundEnded(cursor: int) : int =
+            snapshot.RoundEnds
+            |> List.tryFindBack (fun index -> index < cursor)
+            |> Option.defaultValue 0
+
     type private TimelineStoreMessage =
         | Read of index: int * reply: AsyncReplyChannel<Result<Instant, exn>>
-        | Snapshot of reply: AsyncReplyChannel<int * bool * int list>
+        | Peek of reply: AsyncReplyChannel<Snapshot>
 
     /// <summary>
     /// A view of a timeline as it fills, read through two functions: exists
@@ -274,7 +316,12 @@ module public Persistence =
                                 |> int
 
                         match! inbox.TryReceive timeout with
-                        | Some(Snapshot channel) -> channel.Reply(count, isComplete, roundEnds)
+                        | Some(Peek channel) ->
+                            channel.Reply {
+                                Count = count
+                                IsComplete = isComplete
+                                RoundEnds = roundEnds
+                            }
                         | Some(Read(index, channel)) ->
                             let! instant = lookup index
                             instant |> Result.map seatPlayers |> channel.Reply
@@ -335,22 +382,14 @@ module public Persistence =
                 ?emitPlayersInSeatedOrder = emitPlayersInSeatedOrder
             )
 
-        member _.Count = async {
-            let! count, _, _ = agent.PostAndAsyncReply Snapshot
-            return count
-        }
+        /// <summary>
+        /// What the store knows of its timeline now.
+        /// </summary>
+        member _.Snapshot: Async<Snapshot> = agent.PostAndAsyncReply Peek
 
-        member _.IsComplete = async {
-            let! _, isComplete, _ = agent.PostAndAsyncReply Snapshot
-            return isComplete
-        }
-
-        member _.RoundEnds = async {
-            let! _, _, roundEnds = agent.PostAndAsyncReply Snapshot
-            return roundEnds
-        }
-
-        member _.Snapshot: Async<int * bool * int list> = agent.PostAndAsyncReply Snapshot
+        /// <summary>
+        /// Reads the instant at an index, from the cache when it holds it.
+        /// </summary>
         member _.Read(index: int) : Async<Result<Instant, exn>> =
             agent.PostAndAsyncReply(fun channel -> Read(index, channel))
 
@@ -358,26 +397,6 @@ module public Persistence =
             member _.Dispose() =
                 cts.Cancel()
                 cts.Dispose()
-
-        // The round number (starting at 1) of the instant at the cursor, given
-        // the ascending indices of the RoundEnded instants seen so far. A
-        // RoundEnded instant belongs to the round it closes.
-        static member inline public RoundOf (roundEnds: int list) (cursor: int) : int =
-            1 + (roundEnds |> List.filter (fun index -> index < cursor) |> List.length)
-
-        // The index of the nearest RoundEnded instant strictly after the
-        // cursor, or the newest known index when that round has not ended yet
-        static member inline public NextRoundEnded (roundEnds: int list) (newest: int) (cursor: int) : int =
-            roundEnds
-            |> List.tryFind (fun index -> index > cursor)
-            |> Option.defaultValue newest
-
-        // The index of the nearest RoundEnded instant strictly before the
-        // cursor, or the start of the timeline when there is none
-        static member inline public PrevRoundEnded (roundEnds: int list) (cursor: int) : int =
-            roundEnds
-            |> List.tryFindBack (fun index -> index < cursor)
-            |> Option.defaultValue 0
 
     /// <summary>
     /// Instants as JSON: an object with the instant's event, players, deck and
