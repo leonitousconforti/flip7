@@ -41,11 +41,11 @@ type public Seat =
 
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's, every person named, with spaces around a name dropped,
-/// since a name is shown padded to its column where they cannot be seen, no
-/// two players named alike regardless of case, since they would look alike at
-/// the table, no person under an AI's name, whether or not that AI is seated,
-/// since Sage studies everyone by name, and Sage and each bot seated once at
-/// most. The error says what is wrong
+/// since a name is shown padded to its column where they cannot be seen, no two
+/// players named alike regardless of case, since they would look alike at the
+/// table, no person under an AI's name, whether or not that AI is seated, since
+/// Sage studies everyone by name, and Sage and each bot seated once at most.
+/// The error says what is wrong
 let public Check (seats: Seat list) : Result<Seat list, string> =
     let seats =
         seats

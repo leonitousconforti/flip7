@@ -147,8 +147,6 @@ let main args =
         let names = play.GetResult <@ PlayArgs.Names @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
 
-        // A seed is drawn even when none is given, so that what is said at the
-        // end can deal the same lineup and first cards again
         let seed =
             play.TryGetResult <@ PlayArgs.Seed @>
             |> Option.defaultWith (fun () -> Random.Shared.Next())
@@ -164,11 +162,13 @@ let main args =
         0
     | Some(Delete delete) ->
         let root = delete.GetResult(DeleteArgs.Directory, defaultValue = "timelines")
-        withConsole (Delete.Run(ConsoleHost.at root))
+        let host = ConsoleHost.at root
+        host |> Delete.Run |> withConsole
         0
     | Some(Inference inference) ->
         let root = inference.GetResult(InferenceArgs.Directory, defaultValue = "timelines")
-        withConsole (Inference.Run(ConsoleHost.at root))
+        let host = ConsoleHost.at root
+        host |> Inference.Run |> withConsole
         0
     | None ->
         withConsole (Main.Run ConsoleHost.host None None)

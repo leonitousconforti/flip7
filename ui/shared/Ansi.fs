@@ -50,7 +50,7 @@ let public styled (styles: string list) (text: string) : string =
 let private ansiRegex =
     System.Text.RegularExpressions.Regex("\u001B\[[0-9;]*m", System.Text.RegularExpressions.RegexOptions.Compiled)
 
-let public stripAnsi (text: string) : string = ansiRegex.Replace(text, "")
+let private stripAnsi (text: string) : string = ansiRegex.Replace(text, "")
 
 // Every character in the Symbols and Pictographs Extended-A block is an emoji
 // two columns wide, the newest included, which Wcwidth's tables may not know

@@ -21,8 +21,8 @@ type private Model = {
     Games: MultiSelect.Model<string> option
     // Whether the listing is in flight: turning this on is what requests it
     Listing: bool
-    // Who was seated at each game whose first instant has been read, in
-    // seating order, or why it could not be read
+    // Who was seated at each game whose first instant has been read, in seating
+    // order, or why it could not be read
     Seats: Map<string, Result<string list, string>>
     // The games whose first instants are being read: adding one is what
     // requests its read
@@ -121,8 +121,8 @@ let private update (msg: Msg) (model: Model) : Model =
                     | (_, problem) :: _ -> Some(Failed(List.map fst failed, problem))
         }
 
-    // Only y deletes the games asked about, and no key does anything else
-    // until they are deleted or a key has been pressed on what went wrong
+    // Only y deletes the games asked about, and no key does anything else until
+    // they are deleted or a key has been pressed on what went wrong
     | Pressed key ->
         match model.Deletion with
         | Some(Asking games) when key = ConsoleKey.Y -> { model with Deletion = Some(Deleting games) }

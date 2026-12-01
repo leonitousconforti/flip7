@@ -49,10 +49,6 @@ let public at (root: string) : Mvu.Host = {
                 new IDisposable with
                     member _.Dispose() = listener <- ignore
             }
-    // A game's directory is named for when it started, so in order of their
-    // names the games are in the order they were played, which the directory
-    // listing need not be. A directory whose name starts with a dot is not a
-    // game's, as a game's being deleted is not
     Games = async {
         if Directory.Exists root then
             return
@@ -67,8 +63,6 @@ let public at (root: string) : Mvu.Host = {
     Exists = fun game index -> async { return Directory.Exists(Path.Join(root, game, string index)) }
     Read = fun game index -> Persistence.ReadInstantAsync(Path.Join(root, game, string index))
     Keep = fun game index timeline -> Persistence.WriteTimelineLazyFrom (Path.Join(root, game)) index timeline
-    // A game is moved out of the listing in one step and then deleted, so it is
-    // never listed half deleted
     Delete =
         fun game -> async {
             let directory = Path.Join(root, game)
