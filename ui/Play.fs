@@ -30,6 +30,61 @@ let private bots = [
     "Jack", Strategy.MaximizesExpectedValue
 ]
 
+// Some of the bots play strategies between the points of the default candidate
+// grid, which no study over it could ever name, so Sage studies everyone over
+// the grid and every bot's own strategy. Every bot aims at random, which the
+// default policy grid holds, so it studies their aims over that grid alone
+let private strategies =
+    Inference.DefaultStrategyCandidates
+    @ (bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
+
+/// What Sage makes of everyone in whole games, given in the order they were
+/// played, each under its name: the games of a day are a sitting, whose sides
+/// carry from one game into the next, and every day before today is over, so
+/// what it showed of anyone's sides is forgotten. A game not named for when it
+/// started is a sitting of its own. Every game is studied with 10% of each
+/// choice out of character, as Sage scores the game it plays, over the default
+/// grids and every bot's own strategy
+let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
+    // A day is read off a name as written, as a game's is written when it
+    // starts
+    let today = DateTime.Now.ToString "yyyy-MM-dd"
+
+    let dayOf (game: string) : string =
+        match
+            DateTime.TryParseExact(
+                game,
+                "yyyy-MM-ddTHH-mm-ss",
+                Globalization.CultureInfo.CurrentCulture,
+                Globalization.DateTimeStyles.None
+            )
+        with
+        | true, _ -> game.Substring(0, today.Length)
+        | false, _ -> game
+
+    let sittings =
+        games
+        |> Array.ofSeq
+        |> Array.map (fun (game, instants) -> game, AsyncSeq.ofSeq instants)
+        |> Array.groupBy (fst >> dayOf)
+
+    let over, current = sittings |> Array.partition (fun (day, _) -> day <> today)
+    let! nobody =
+        Study.OfTimelinesWith strategies Inference.DefaultTargetingCandidates []
+
+    let! studied =
+        over
+        |> AsyncSeq.ofSeq
+        |> AsyncSeq.foldAsync
+            (fun study (_, sitting) -> async {
+                let! studied = Study.ContinueWith 0.1 (Array.map snd sitting) study
+                return Study.Conclude studied
+            })
+            nobody
+
+    return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
+}
+
 type private QuitException() =
     inherit Exception()
 
@@ -472,15 +527,6 @@ let public Run
            |> List.map (fun (name, strategy) -> name, strategy, Targeting.ChoosesRandomly))
         |> List.sortBy (fun _ -> shuffler.Next())
 
-    // Some of the bots play strategies between the points of the default
-    // candidate grid, which no study over it could ever name, so Sage studies
-    // everyone over the grid and every bot's own strategy. Every bot aims at
-    // random, which the default policy grid holds, so it studies their aims
-    // over that grid alone
-    let strategies =
-        Inference.DefaultStrategyCandidates
-        @ (bots |> List.map snd |> List.except Inference.DefaultStrategyCandidates)
-
     // What Sage knows of everyone before the game: every game played here
     // before, read before this game is kept. A timeline is read whole before it
     // is studied, so that one that cannot be read, such as one written by an
@@ -524,7 +570,7 @@ let public Run
                                 match! host.Read game 0 with
                                 | Ok seated when studies seated ->
                                     let! instants = host.ReadGame game
-                                    return Some(game, AsyncSeq.ofSeq instants)
+                                    return Some(game, instants)
                                 | _ -> return None
                             with _ ->
                                 return None
@@ -532,43 +578,7 @@ let public Run
                         maxDegreeOfParallelism = Environment.ProcessorCount
                     )
 
-                // The games of a day are a sitting, whose sides carry from one
-                // game into the next, and every other day is over, so what it
-                // showed of anyone's sides is forgotten. A game not named for
-                // when it started is a sitting of its own. A day is read off a
-                // name as written, as this game's will be. Every game is
-                // studied with 10% of each choice out of character, as Sage
-                // scores the game it plays
-                let today = DateTime.Now.ToString "yyyy-MM-dd"
-
-                let dayOf (game: string) : string =
-                    match
-                        DateTime.TryParseExact(
-                            game,
-                            "yyyy-MM-ddTHH-mm-ss",
-                            Globalization.CultureInfo.CurrentCulture,
-                            Globalization.DateTimeStyles.None
-                        )
-                    with
-                    | true, _ -> game.Substring(0, today.Length)
-                    | false, _ -> game
-
-                let sittings = timelines |> Array.choose id |> Array.groupBy (fst >> dayOf)
-                let over, current = sittings |> Array.partition (fun (day, _) -> day <> today)
-                let! nobody =
-                    Study.OfTimelinesWith strategies Inference.DefaultTargetingCandidates []
-
-                let! studied =
-                    over
-                    |> AsyncSeq.ofSeq
-                    |> AsyncSeq.foldAsync
-                        (fun study (_, sitting) -> async {
-                            let! studied = Study.ContinueWith 0.1 (Array.map snd sitting) study
-                            return Study.Conclude studied
-                        })
-                        nobody
-
-                return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
+                return! StudyOf(Array.choose id timelines)
             }
         else
             async.Return Study.Nothing

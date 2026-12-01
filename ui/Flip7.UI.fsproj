@@ -22,6 +22,7 @@
     <Compile Include="renderers/PlayScreen.fs" />
     <Compile Include="renderers/GameRows.fs" />
     <Compile Include="renderers/DeleteScreen.fs" />
+    <Compile Include="renderers/InferenceScreen.fs" />
 
     <Compile Include="shared/Editor.fs" />
 
@@ -29,6 +30,7 @@
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />
+    <Compile Include="Inference.fs" />
   </ItemGroup>
 
   <ItemGroup>
