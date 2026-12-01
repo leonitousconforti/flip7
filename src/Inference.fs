@@ -106,87 +106,16 @@ module public Inference =
                                 Targeting.TakesSides(favours, opposes, otherwise)
         ]
 
-    /// <summary>
-    /// The probability that a strategy hits in the state captured by an
-    /// observation. Mirrors Strategy.DecideHitOrStandWith, but returns the
-    /// probability of hitting instead of sampling a decision so likelihoods are
-    /// exact; probabilistic strategies return their actual curve value.
-    /// </summary>
+    // The probability that a strategy hits in the state captured by an
+    // observation, as the engine's decider plays it
     let private ProbabilityOfHit (strategy: Strategy) (observation: Observation) : float =
-        match strategy with
-        | Strategy.AlwaysHits -> 1.0
-        | Strategy.AlwaysStands -> 0.0
-        | Strategy.RandomWithProbability probability -> probability
-        | Strategy.HitUntilScore threshold ->
-            if Hand.Score observation.Player.Hand < threshold then
-                1.0
-            else
-                0.0
-        | Strategy.HitUntilNumCards threshold ->
-            if uint (List.length observation.Player.Hand) < threshold then
-                1.0
-            else
-                0.0
-        | Strategy.HitUntilBustProbability threshold ->
-            let onlyPlayer = List.isEmpty observation.OtherPlayers
-            let bustProbability =
-                Simulation.probabilityToBust observation.Deck observation.Discards observation.Player.Hand onlyPlayer
-            if bustProbability < threshold then 1.0 else 0.0
-        | Strategy.HitUntilNaiveBustProbability threshold ->
-            let unseen = observation.Player.Hand |> List.fold Deck.Decrement Deck.Full
-            let onlyPlayer = List.isEmpty observation.OtherPlayers
-            let bustProbability =
-                Simulation.probabilityToBust unseen Deck.Empty observation.Player.Hand onlyPlayer
-            if bustProbability < threshold then 1.0 else 0.0
-        | Strategy.SoftHitUntilScore(threshold, temperature) ->
-            let distance = float (Hand.Score observation.Player.Hand) - float threshold
-            1.0 / (1.0 + exp (distance / temperature))
-        | Strategy.HitUntilTotal target ->
-            if observation.Player.FirmScore + Hand.Score observation.Player.Hand < target then
-                1.0
-            else
-                0.0
-        | Strategy.HitUntilUniqueValues threshold ->
-            if uint (Hand.UniqueValueCards observation.Player.Hand) < threshold then
-                1.0
-            else
-                0.0
-        | Strategy.ChasesFlip7(score, uniques) ->
-            if uint (Hand.UniqueValueCards observation.Player.Hand) >= uniques then
-                1.0
-            elif Hand.Score observation.Player.Hand < score then
-                1.0
-            else
-                0.0
-        | Strategy.EmboldenedBySecondChance threshold ->
-            if observation.Player.Hand |> List.contains (ActionCard Card.SecondChance) then
-                1.0
-            elif Hand.Score observation.Player.Hand < threshold then
-                1.0
-            else
-                0.0
-        | Strategy.HitWhileBehindLeader margin ->
-            let total = observation.Player.FirmScore + Hand.Score observation.Player.Hand
-            let leader =
-                observation.OtherPlayers @ observation.FinishedPlayers
-                |> List.map Player.Showing
-                |> List.fold max 0u
-
-            if total < leader + margin then 1.0 else 0.0
-        | Strategy.StandsAfterTurn turns -> if observation.Turn <= turns then 1.0 else 0.0
-        | Strategy.PlaysLikeAHuman caution ->
-            Strategy.HumanHitProbability caution observation.Player observation.OtherPlayers observation.FinishedPlayers
-        | Strategy.MaximizesExpectedValue ->
-            let deck, discards = observation.Deck, observation.Discards
-            if Simulation.expectedValueOfHit deck discards observation.Player.Hand > 0.0 then
-                1.0
-            else
-                0.0
-        | Strategy.Custom name ->
-            raise (
-                System.InvalidOperationException
-                    $"Custom {name} strategy is decided externally; it has no likelihood to fit"
-            )
+        Strategy.HitProbability
+            strategy
+            observation.Turn
+            observation.Player
+            observation.OtherPlayers
+            observation.FinishedPlayers
+            (observation.Deck, observation.Discards)
 
     // The probability that a targeting gives the card to the target an aim
     // observed among its candidates, judging busts by the chance of busting on
