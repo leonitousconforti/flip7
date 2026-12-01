@@ -36,62 +36,67 @@ module public Hand =
         |> (+) maybeBonusPoints
         |> ScoreBuckets.Total
 
-    // How many value cards in a hand repeat one before them, and how many
-    // SecondChance cards it holds to cancel them
-    let private Duplicates (hand: Hand) : int * int =
-        let _, dups, scs =
-            hand
-            |> List.fold
-                (fun (seen, dups, scs) card ->
-                    match card with
-                    | ActionCard Card.SecondChance -> seen, dups, scs + 1
-                    | ValueCard value when Set.contains value seen -> seen, dups + 1, scs
-                    | ValueCard value -> Set.add value seen, dups, scs
-                    | _ -> seen, dups, scs
-                )
-                (Set.empty, 0, 0)
-
-        dups, scs
-
     /// <summary>
     /// A hand is a bust if it contains duplicate value cards that are not
     /// canceled out by SecondChance cards. The Reduce function can be used to
     /// determine if a hand is a bust and to produce a reduced hand with the
     /// duplicates and SecondChance cards removed.
     /// </summary>
-    let public IsBust (hand: Hand) : bool =
-        let dups, scs = Duplicates hand
-        dups > scs
+    let public IsBust: (Hand) -> bool =
+        List.fold
+            (fun (seen, dups, scs) card ->
+                match card with
+                | ActionCard(Card.SecondChance) -> seen, dups, scs + 1
+                | ValueCard(vc: Card.ValueCard) when Set.contains vc seen -> seen, dups + 1, scs
+                | ValueCard(vc: Card.ValueCard) -> Set.add vc seen, dups, scs
+                | _ -> seen, dups, scs
+            )
+            (Set.empty, 0, 0)
+        >> fun (_seen, dups, scs) -> dups - scs > 0
 
     /// <summary>
     /// The Reduce function takes a hand and produces a reduced hand with
     /// duplicate value cards and SecondChance cards removed. It also returns a
     /// boolean indicating whether the reduction still results in a bust (i.e.,
-    /// there were more duplicate value cards than SecondChance cards), and the
-    /// cards it removed.
+    /// there were more duplicate value cards than SecondChance cards).
     /// </summary>
     let public Reduce (hand: Hand) : bool * Hand * Hand =
-        let dups, scs = Duplicates hand
-        let cancelled = min dups scs
+        // The first fold counts the number of duplicate value cards and the
+        // number of SecondChance cards in the hand.
+        let folder =
+            fun (seen, dups, scs) card ->
+                match card with
+                | ActionCard(Card.SecondChance) -> seen, dups, scs + 1
+                | ValueCard(vc: Card.ValueCard) when Set.contains vc seen -> seen, dups + 1, scs
+                | ValueCard(vc: Card.ValueCard) -> Set.add vc seen, dups, scs
+                | _ -> seen, dups, scs
 
-        // Walked from the oldest card, at the back, so the copy of a value that
-        // stays is the one drawn first, dropping as many SecondChance cards and
-        // later copies as cancel out
-        let _, _, _, reduced, removed =
-            (Set.empty, cancelled, cancelled, [], [])
-            |> List.foldBack
-                (fun card (seen, dupsToDrop, scsToDrop, kept, removed) ->
-                    match card with
-                    | ActionCard Card.SecondChance when scsToDrop > 0 ->
-                        seen, dupsToDrop, scsToDrop - 1, kept, card :: removed
-                    | ValueCard value when Set.contains value seen && dupsToDrop > 0 ->
-                        seen, dupsToDrop - 1, scsToDrop, kept, card :: removed
-                    | ValueCard value -> Set.add value seen, dupsToDrop, scsToDrop, card :: kept, removed
-                    | _ -> seen, dupsToDrop, scsToDrop, card :: kept, removed
-                )
-                hand
+        // The second fold builds the reduced hand by skipping over the
+        // appropriate number of duplicate value cards and SecondChance cards.
+        let backFolder =
+            fun card (seen, dupsToDrop, scsToDrop, hand', removed') ->
+                match card with
+                | ActionCard(Card.SecondChance) when scsToDrop > 0 ->
+                    seen, dupsToDrop, scsToDrop - 1, hand', card :: removed'
+                | ValueCard(vc) when Set.contains vc seen && dupsToDrop > 0 ->
+                    seen, dupsToDrop - 1, scsToDrop, hand', card :: removed'
+                | ValueCard(vc) -> Set.add vc seen, dupsToDrop, scsToDrop, card :: hand', removed'
+                | _ -> seen, dupsToDrop, scsToDrop, card :: hand', removed'
 
-        dups > scs, reduced, removed
+        let numDups, numSCs =
+            hand
+            |> List.fold folder (Set.empty, 0, 0)
+            |> fun (_seen, dups, scs) -> dups, scs
+
+        let isBust = numDups > numSCs
+        let numCancel = min numDups numSCs
+
+        let reducedHand, removedCards =
+            (Set.empty, numCancel, numCancel, List.empty, List.empty)
+            |> List.foldBack backFolder hand
+            |> fun (_seen, _dupsToDrop, _scsToDrop, reducedHand, removedCards) -> reducedHand, removedCards
+
+        isBust, reducedHand, removedCards
 
     /// <summary>
     /// Parses a hand from a sequence of lines, where each line represents a

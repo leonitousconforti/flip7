@@ -54,6 +54,12 @@ module public Deck =
             Full
 
     /// <summary>
+    /// A random deck with the corresponding discards.
+    /// </summary>
+    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.RandomWith instead")>]
+    let public Random: Deck * Deck = RandomWith System.Random.Shared
+
+    /// <summary>
     /// Parses a deck from the lines Serialize writes: one "Card: Count" line
     /// per card, every card once. Raises a FormatException naming the problem
     /// for anything else: the wrong number of lines, a null line, a line of
@@ -194,6 +200,15 @@ module public Deck =
             lastDecks, drawnCard :: lastDrawnCards
 
     /// <summary>
+    /// Draws a card from the deck, returning the new deck, the new discards,
+    /// and the drawn card. If the deck is empty, the discards are shuffled and
+    /// become the new deck, and the discards become empty.
+    /// </summary>
+    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.DrawWith instead")>]
+    let internal Draw (decks: Deck * Deck) (count: uint) : (Deck * Deck) * Card list =
+        DrawWith System.Random.Shared decks count
+
+    /// <summary>
     /// Draws one card from the deck using the given source of randomness,
     /// returning the new deck, the new discards, and the drawn card. If the
     /// deck is empty, the discards are shuffled and become the new deck, and
@@ -204,6 +219,14 @@ module public Deck =
         DrawWith random decks 1u |> fun (decks, cards) -> decks, cards.Head
 
     /// <summary>
+    /// Draws one card from the deck, returning the new deck, the new discards,
+    /// and the drawn card. If the deck is empty, the discards are shuffled and
+    /// become the new deck, and the discards become empty.
+    /// </summary>
+    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.Draw1With instead")>]
+    let public Draw1 (decks: Deck * Deck) = Draw1With System.Random.Shared decks
+
+    /// <summary>
     /// Draws three cards from the deck using the given source of randomness,
     /// returning the new deck, the new discards and the drawn cards. If the
     /// deck is empty, the discards are shuffled and become the new deck, and
@@ -211,6 +234,14 @@ module public Deck =
     /// deck and the discards run out before every card is drawn.
     /// </summary>
     let public Draw3With (random: System.Random) (decks: Deck * Deck) = DrawWith random decks 3u
+
+    /// <summary>
+    /// Draws three cards from the deck, returning the new deck, the new
+    /// discards and the drawn cards. If the deck is empty, the discards are
+    /// shuffled and become the new deck, and the discards become empty.
+    /// </summary>
+    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.Draw3With instead")>]
+    let public Draw3 (decks: Deck * Deck) = Draw3With System.Random.Shared decks
 
     /// <summary>
     /// The probability distribution function of the deck, which maps each card
