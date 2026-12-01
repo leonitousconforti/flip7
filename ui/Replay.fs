@@ -105,15 +105,10 @@ let private effects (before: Model) (after: Model) : Effect list = [
         RefreshSnapshot
 ]
 
-// Heartbeats since the clock started, which turn the loading spinner. The count
-// can pass what an int holds, as in a browser, where the clock counts from 1970
-let private spin () : int64 =
-    Environment.TickCount64 / int64 Mvu.pollMilliseconds
-
 let private viewKey (model: Model) =
     let count, _, _ = model.Snapshot
     let loading = count > 0 && model.Frame.IsNone
-    model.Cursor, model.Snapshot, model.Frame, (if loading then spin () else 0L)
+    model.Cursor, model.Snapshot, model.Frame, (if loading then Spinner.Spin() else 0L)
 
 let private view (source: string) (model: Model) : string =
     let count, _, _ = model.Snapshot
@@ -122,7 +117,7 @@ let private view (source: string) (model: Model) : string =
         match model.Frame with
         | Some(Ok instant) -> RenderTable source model.Snapshot model.Cursor instant
         | Some(Error error) -> RenderError source model.Snapshot model.Cursor error
-        | None -> RenderLoading source model.Snapshot model.Cursor (spin ())
+        | None -> RenderLoading source model.Snapshot model.Cursor (Spinner.Spin())
     else
         ""
 
