@@ -37,6 +37,13 @@ type public Seat =
     | Sage
     | Bot of name: string
 
+    /// The name the seat plays under
+    member seat.Name: string =
+        match seat with
+        | Person name
+        | Bot name -> name
+        | Sage -> sageName
+
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's, every person named, with spaces around a name dropped,
 /// since a name is shown padded to its column where they cannot be seen, no two
@@ -53,14 +60,7 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
             | seat -> seat
         )
 
-    let names =
-        seats
-        |> List.map (fun seat ->
-            match seat with
-            | Seat.Person name -> name
-            | Seat.Sage -> sageName
-            | Seat.Bot name -> name
-        )
+    let names = seats |> List.map _.Name
 
     let people =
         seats
