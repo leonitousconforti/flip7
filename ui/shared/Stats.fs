@@ -15,8 +15,17 @@ type public Stats = {
     Points: Map<uint, Map<string, float>>
     /// How many flip7s each player achieved by round
     Flip7s: Map<uint, Map<string, float>>
+    /// How many times each player busted by round
+    Busts: Map<uint, Map<string, float>>
     /// On what rounds did each player win
     Wins: Map<string, uint list>
+
+    /// Who sat at the game, each at 1: over several games, the share of them
+    /// each player sat at
+    Seated: Map<string, float>
+    /// Who won the game, each at 1, once someone reaches 200 points: over
+    /// several games, the share of them each player won
+    Won: Map<string, float>
 }
 
 let public Empty: Stats = {
@@ -25,7 +34,10 @@ let public Empty: Stats = {
     Targeting = Map.empty
     Points = Map.empty
     Flip7s = Map.empty
+    Busts = Map.empty
     Wins = Map.empty
+    Seated = Map.empty
+    Won = Map.empty
 }
 
 let private currentRound (stats: Stats) : uint = uint stats.Rounds + 1u
@@ -62,7 +74,27 @@ let private updateRoundEnded (stats: Stats) (scoreboard: Map<string, uint>) : St
 let public Update (stats: Stats) (instant: Instant) : Stats =
     let round = currentRound stats
     match instant.Event with
-    | Event.RoundEnded scoreboard -> updateRoundEnded stats scoreboard
+    | Event.TableSeated -> {
+        stats with
+            Seated = instant.Players |> List.map (fun player -> player.Name, 1.0) |> Map.ofList
+      }
+    | Event.RoundEnded scoreboard ->
+        let stats = updateRoundEnded stats scoreboard
+        let best =
+            instant.Players |> List.fold (fun best player -> max best player.FirmScore) 0u
+
+        if best >= 200u then
+            {
+                stats with
+                    Won =
+                        instant.Players
+                        |> List.filter (fun player -> player.FirmScore = best)
+                        |> List.map (fun player -> player.Name, 1.0)
+                        |> Map.ofList
+            }
+        else
+            stats
+    | Event.Busted(player, _card) -> { stats with Busts = tally stats.Busts round player }
     | Event.Flip7Achieved player -> { stats with Flip7s = tally stats.Flip7s round player }
     | Event.Drew(player, _card) -> {
         stats with
@@ -118,7 +150,10 @@ let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * 
         Targeting = meanByRound stats1.Targeting stats2.Targeting
         Points = meanByRound stats1.Points stats2.Points
         Flip7s = meanByRound stats1.Flip7s stats2.Flip7s
+        Busts = meanByRound stats1.Busts stats2.Busts
         Wins = merge List.empty List.append stats1.Wins stats2.Wins
+        Seated = merge 0.0 mean stats1.Seated stats2.Seated
+        Won = merge 0.0 mean stats1.Won stats2.Won
     }
 
 let public Summary ((games, stats): uint * Stats) : string =
