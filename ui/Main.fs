@@ -87,7 +87,6 @@ type private Effect =
     | ListGames
     | ReadSeats of games: string list
 
-let private seats = 5
 let private longestName = 16
 
 let private options = [
@@ -160,13 +159,13 @@ let private init () : Model =
     let drawn =
         Play.Bots
         |> List.sortBy (fun _ -> Random.Shared.Next())
-        |> List.take (seats - 2)
+        |> List.take (playerSlots - 2)
         |> List.map (fst >> Sitter.Bot)
 
     // The table to simulate at starts as the default lineup, with names ready
     // for the seats it leaves empty
     let lineup = Simulate.DefaultLineup
-    let empty = seats - lineup.Length
+    let empty = playerSlots - lineup.Length
 
     {
         Screen = Menu
@@ -177,7 +176,7 @@ let private init () : Model =
         Listing = false
         Seats = Seats.Empty
         Sitters = Sitter.Person :: Sitter.Sage :: drawn
-        PlayNames = List.replicate seats ""
+        PlayNames = List.replicate playerSlots ""
         PlaySeat = 0
         Strategies =
             (lineup |> List.map (fun (_, strategy, _) -> Some strategy))
@@ -214,7 +213,7 @@ let private simulatePlayers (model: Model) : (string * Strategy * Targeting) lis
 // The fields of the table to simulate at, in order: what each seat plays, then
 // how it aims if anyone sits there
 let private simulateFields (model: Model) : (int * int) list = [
-    for seat in 0 .. seats - 1 do
+    for seat in 0 .. playerSlots - 1 do
         seat, 0
 
         if (List.item seat model.Strategies).IsSome then
@@ -283,7 +282,7 @@ let private playKey (key: Mvu.Key) (model: Model) : Model =
     match key.Key, typed key with
     | ConsoleKey.Escape, _ -> { model with Screen = Menu }
     | ConsoleKey.UpArrow, _ -> { model with PlaySeat = max 0 (seat - 1) }
-    | ConsoleKey.DownArrow, _ -> { model with PlaySeat = min (seats - 1) (seat + 1) }
+    | ConsoleKey.DownArrow, _ -> { model with PlaySeat = min (playerSlots - 1) (seat + 1) }
     | ConsoleKey.LeftArrow, _ -> cycle -1
     | ConsoleKey.RightArrow, _ -> cycle 1
     | ConsoleKey.Enter, _ ->
@@ -413,7 +412,7 @@ let private effects (before: Model) (after: Model) : Effect list = [
 
 let private viewPlayTable (model: Model) : string =
     let lines = [
-        for seat in 0 .. seats - 1 do
+        for seat in 0 .. playerSlots - 1 do
             let name = List.item seat model.PlayNames
             let typing = if seat = model.PlaySeat then "_" else ""
             let label = $"seat {seat + 1}   "
@@ -447,7 +446,7 @@ let private viewSimulateTable (model: Model) : string =
     let current, field = model.SimulateField
 
     let lines = [
-        for seat in 0 .. seats - 1 do
+        for seat in 0 .. playerSlots - 1 do
             let name = List.item seat model.SimulateNames
             let typing = if seat = current then "_" else ""
             let label = $"seat {seat + 1}   "

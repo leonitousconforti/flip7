@@ -149,7 +149,7 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
         match
             DateTime.TryParseExact(
                 game,
-                "yyyy-MM-ddTHH-mm-ss",
+                Mvu.Host.NameFormat,
                 Globalization.CultureInfo.CurrentCulture,
                 Globalization.DateTimeStyles.None
             )
@@ -649,7 +649,7 @@ let public Run
         else
             async.Return Study.Nothing
 
-    let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
+    let game = Mvu.Host.NameNow()
 
     use store =
         new Persistence.TimelineStore(
