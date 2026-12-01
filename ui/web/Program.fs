@@ -33,8 +33,8 @@ let private say (lines: string list) : unit =
 
 /// Plays the game the page's address asks for: `?play=You&play=A%20Friend`
 /// takes seats at a table, `?replay=<game>` replays a game kept, following it
-/// while another tab still plays it, `?replay` lists the games kept, and
-/// otherwise a game is simulated, with each
+/// while another tab still plays it, `?games` lists the games kept to replay
+/// any of them, and otherwise a game is simulated, with each
 /// `?player=Alice,HitUntilScore%2025,PlaysSpitefully` seated if any are given.
 /// `seed`, `pace` and `cacheCapacity` are as in the terminal app
 [<EntryPoint>]
@@ -63,17 +63,15 @@ let main args =
             let pace = number "pace"
             let cacheCapacity = number "cacheCapacity"
 
-            match values "play", values "replay" with
-            | [], [ "" ] ->
-                let! games = BrowserHost.host.Games
-
-                match games with
-                | [] -> say [ "No games are kept yet." ]
-                | games -> say ("Open ?replay= and one of the games kept:" :: games)
-            | [], game :: _ ->
+            match values "play", values "replay", values "games" with
+            | [], [], _ :: _ ->
+                do! Games.Run BrowserHost.host pace cacheCapacity
+                say [ "Reload the page to list the games again." ]
+            | [], [ "" ], _ -> say [ "Name the game to replay, as in ?replay=<game>, or open ?games to pick one." ]
+            | [], game :: _, _ ->
                 do! Replay.Run BrowserHost.host game game pace cacheCapacity
                 say [ "Reload the page to replay it again." ]
-            | [], [] ->
+            | [], [], [] ->
                 let players =
                     match values "player" with
                     | [] -> lineup
@@ -81,7 +79,7 @@ let main args =
 
                 do! Simulate.Run BrowserHost.host players seed pace cacheCapacity
                 say [ "The game is over. Reload the page to play another." ]
-            | names, _ ->
+            | names, _, _ ->
                 let! said, dealtSeed = Play.Run BrowserHost.host names seed pace
 
                 say (

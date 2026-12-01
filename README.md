@@ -63,7 +63,9 @@ Run `dotnet run --project ui/terminal -- simulate --player Alice --player Bob
 unfolds. The left and right arrows step instant by instant, up and down jump
 between rounds, Home and End snap to the ends, and the final instant names the
 winner. Simulated games are written under `timelines/`, so `dotnet run --project
-ui/terminal -- replay <directory>` reopens one later.
+ui/terminal -- replay <directory>` reopens one later. `dotnet run --project
+ui/terminal -- games` lists them, newest first, with who was seated at each:
+Enter replays the one picked, and quitting the replay comes back to the list.
 
 ## In a browser
 
@@ -76,8 +78,9 @@ game seats `?player=Alice,HitUntilScore%2025,PlaysSpitefully` for each player
 given, and `seed`, `pace` and `cacheCapacity` work as in the terminal app.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
-Sage studies the games played in any tab. `?replay` lists them and
-`?replay=<game>` replays one, following it while another tab still plays it.
+Sage studies the games played in any tab. `?games` lists them as the terminal
+app does and `?replay=<game>` replays one, following it while another tab still
+plays it.
 
 `dotnet run` interprets the .NET code, which is several times slower than
 `dotnet publish ui/web -c Release`, which compiles it ahead of time into

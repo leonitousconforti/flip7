@@ -206,6 +206,76 @@ let public RenderLoading
 
     Frame status caption content bottom footer
 
+/// How many games the list of games shows at once: as many lines as the player
+/// rows take
+let public gameRows = playerSlots * 3
+
+// Cuts text to a number of columns, marking the cut with an ellipsis
+let private fit (columns: int) (text: string) : string =
+    if visualLength text <= columns then
+        text
+    else
+        let elements = System.Globalization.StringInfo.GetTextElementEnumerator text
+        let mutable kept = ""
+
+        while elements.MoveNext() && visualLength (kept + elements.GetTextElement()) < columns do
+            kept <- kept + elements.GetTextElement()
+
+        kept + "…"
+
+/// The games kept, newest first, each with who was seated at it once its first
+/// instant is read, for one to be picked to replay, scrolled to keep the choice
+/// in the middle of the list
+let public RenderGames (games: string list) (seats: Map<string, Result<string list, string>>) (choice: int) : string =
+    let count = List.length games
+    let top = max 0 (min (choice - gameRows / 2) (count - gameRows))
+    let position = if count > 0 then $"game {choice + 1}/{count}" else ""
+    let status = statusLine "games: newest first" position
+
+    let caption =
+        (if count > 0 then
+             "pick a game to replay"
+         else
+             "no games are kept yet")
+        |> centered width
+        |> styled [ Ansi.Dim ]
+
+    let shown = games |> List.skip top |> List.truncate gameRows
+
+    // Every name is padded to the widest shown, so the seats line up
+    let nameWidth = shown |> List.map visualLength |> List.fold max 0
+
+    let rows =
+        shown
+        |> List.mapi (fun row game ->
+            let seated =
+                match Map.tryFind game seats with
+                | Some(Ok names) -> String.concat ", " names
+                | Some(Error _) -> "who sat here could not be read"
+                | None -> ""
+
+            let line = fit (width - 3) $"{padRight nameWidth game}   {seated}"
+
+            if top + row = choice then
+                styled [ Ansi.Inverse ] (padRight width $" ▸ {line}")
+            else
+                $"   {line}"
+        )
+
+    // The frame pads its content in player rows of three lines, and these are
+    // one line each
+    let content = rows @ List.replicate (gameRows - List.length rows) ""
+
+    let footer =
+        (if count > 0 then
+             "[↕] pick   [home/end] newest/oldest   [enter] replay   [q/esc] quit"
+         else
+             "[q/esc] quit")
+        |> centered width
+        |> styled [ Ansi.Dim; Ansi.Cyan ]
+
+    Frame status caption content "\n\n" footer
+
 let public RenderPlay
     (round: int)
     (instant: Instant)

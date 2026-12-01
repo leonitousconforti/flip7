@@ -20,6 +20,18 @@ type public ReplayArgs =
                 "the number of instants to cache in memory; higher uses more memory but allows faster scrubbing"
 
 [<RequireQualifiedAccess>]
+type public GamesArgs =
+    | [<Unique>] Pace of milliseconds: int
+    | [<Unique>] CacheCapacity of capacity: int
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | GamesArgs.Pace _ -> "milliseconds between ingested instants of a replay; lower fast-forwards it"
+            | GamesArgs.CacheCapacity _ ->
+                "the number of instants of a replay to cache in memory; higher uses more memory but allows faster scrubbing"
+
+[<RequireQualifiedAccess>]
 type public SimulateArgs =
     | [<Mandatory>] Player of player: string
     | [<Unique>] Seed of seed: int
@@ -53,6 +65,7 @@ type public PlayArgs =
 
 type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
+    | [<CliPrefix(CliPrefix.None)>] Games of ParseResults<GamesArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
 
@@ -60,6 +73,7 @@ type public Arguments =
         member this.Usage =
             match this with
             | Replay _ -> "replay a previously recorded game"
+            | Games _ -> "list the games recorded under timelines, with who was seated at each, to replay any of them"
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
 
@@ -105,6 +119,11 @@ let main args =
         let game = Path.GetFileName directory
         let host = ConsoleHost.at root
         withConsole (Replay.Run host directory game pace cacheCapacity)
+        0
+    | Some(Games games) ->
+        let pace = games.TryGetResult <@ GamesArgs.Pace @>
+        let cacheCapacity = games.TryGetResult <@ GamesArgs.CacheCapacity @>
+        withConsole (Games.Run ConsoleHost.host pace cacheCapacity)
         0
     | Some(Simulate simulate) ->
         let players = parseSimulatePlayers simulate
