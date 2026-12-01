@@ -15,17 +15,17 @@ let public Key (rows: int) (key: ConsoleKey) (multi: Model<'item>) : Model<'item
     let items = multi.Select.Items
 
     match key, Select.Chosen multi.Select with
-    | (ConsoleKey.Spacebar, Some item) when Set.contains item multi.Picked -> {
+    | ConsoleKey.Spacebar, Some item when Set.contains item multi.Picked -> {
         multi with
             Picked = Set.remove item multi.Picked
       }
-    | (ConsoleKey.Spacebar, Some item) when Set.contains item multi.Picked |> not -> {
+    | ConsoleKey.Spacebar, Some item -> {
         multi with
             Picked = Set.add item multi.Picked
       }
-    | (ConsoleKey.A, Some _item) when Set.count multi.Picked = List.length items -> { multi with Picked = Set.empty }
-    | (ConsoleKey.A, Some _item) when Set.count multi.Picked = 0 -> { multi with Picked = Set.ofList items }
-    | (key, _item) -> { multi with Select = Select.Key rows key multi.Select }
+    | ConsoleKey.A, Some _ when Set.count multi.Picked = List.length items -> { multi with Picked = Set.empty }
+    | ConsoleKey.A, Some _ -> { multi with Picked = Set.ofList items }
+    | key, _ -> { multi with Select = Select.Key rows key multi.Select }
 
 /// The items picked, in the order listed, or the item chosen alone while none
 /// are
