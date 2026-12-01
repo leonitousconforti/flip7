@@ -46,7 +46,7 @@
        clean build would not serve the files it restored without these -->
   <Target Name="ServeRestoredLibraries" AfterTargets="LibraryManagerRestore">
     <ItemGroup>
-      <Content Include="wwwroot/lib/**" Exclude="@(Content);wwwroot/lib/**/*.d.ts" />
+      <Content Include="wwwroot/lib/**;wwwroot/coi-serviceworker.js" Exclude="@(Content);wwwroot/lib/**/*.d.ts" />
     </ItemGroup>
   </Target>
 

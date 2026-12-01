@@ -28,6 +28,11 @@
         }
       }
     </script>
+    <!-- The runtime's threads need the page cross-origin isolated. Where the
+         server doesn't send the headers that isolate it, as GitHub Pages
+         can't, this registers a service worker that adds them and reloads the
+         page -->
+    <script src="coi-serviceworker.js"></script>
   </head>
   <body>
     <div id="terminal"></div>

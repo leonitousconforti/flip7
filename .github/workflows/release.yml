@@ -28,8 +28,9 @@ jobs:
       # Published first, from a clean checkout: compiling ahead of time over what
       # a Release build of ui/web left behind produced a page that died as it
       # started. The zip holds the page's files, with the .br and .gz copies
-      # hosts that compress can serve, for any host that sends the
-      # Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers
+      # hosts that compress can serve, for any static host: where the host
+      # doesn't send the Cross-Origin-Opener-Policy and
+      # Cross-Origin-Embedder-Policy headers, the page's service worker adds them
       - name: Publish the web app
         run: |
           dotnet workload install wasm-tools

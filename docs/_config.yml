@@ -1,0 +1,4 @@
+# Jekyll leaves out what starts with an underscore, such as the web app's
+# _framework, unless it's included
+include:
+  - _framework
