@@ -51,10 +51,20 @@ type public PlayArgs =
                 "seed for the lineup and the cards: with the same names in the same order, a seed deals the same lineup and first cards again; when not given, one is drawn and printed at the end"
             | PlayArgs.Pace _ -> "milliseconds between dealt instants"
 
+[<RequireQualifiedAccess>]
+type public DeleteArgs =
+    | [<MainCommand; Unique>] Directory of directory: string
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | DeleteArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
+
 type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
+    | [<CliPrefix(CliPrefix.None)>] Delete of ParseResults<DeleteArgs>
 
     interface IArgParserTemplate with
         member this.Usage =
@@ -62,6 +72,7 @@ type public Arguments =
             | Replay _ -> "replay a previously recorded game"
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
+            | Delete _ -> "list the recorded games, with who was seated at each, to delete any of them"
 
 let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
@@ -124,6 +135,10 @@ let main args =
             $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
         ]
         |> List.iter (printfn "%s")
+        0
+    | Some(Delete delete) ->
+        let root = delete.GetResult(DeleteArgs.Directory, defaultValue = "timelines")
+        withConsole (Delete.Run(ConsoleHost.at root))
         0
     | None ->
         eprintfn "%s" (parser.PrintUsage())

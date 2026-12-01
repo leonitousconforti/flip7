@@ -206,6 +206,100 @@ let public RenderLoading
 
     Frame status caption content bottom footer
 
+/// How many lines a screen keeps for what it lists: as many as the player rows
+/// take
+let public contentRows = playerSlots * 3
+
+// Cuts text to a number of columns, marking the cut with an ellipsis
+let private fit (columns: int) (text: string) : string =
+    if visualLength text <= columns then
+        text
+    else
+        let elements = System.Globalization.StringInfo.GetTextElementEnumerator text
+        let mutable kept = ""
+
+        while elements.MoveNext() && visualLength (kept + elements.GetTextElement()) < columns do
+            kept <- kept + elements.GetTextElement()
+
+        kept + "…"
+
+// Lines cut or padded to the lines a screen keeps for what it lists
+let private filled (lines: string list) : string list =
+    let lines = List.truncate contentRows lines
+    lines @ List.replicate (contentRows - List.length lines) ""
+
+let private keys (text: string) : string =
+    text |> centered width |> styled [ Ansi.Dim; Ansi.Cyan ]
+
+let private hint (text: string) : string =
+    text |> centered width |> styled [ Ansi.Dim ]
+
+/// Rows of a list in a window some lines tall, scrolled to keep the choice in
+/// the middle, the chosen row marked and highlighted across the screen. Each
+/// row is plain text, cut to fit
+let public Choices (visible: int) (choice: int) (rows: string list) : string list =
+    let top = max 0 (min (choice - visible / 2) (List.length rows - visible))
+
+    rows
+    |> List.skip top
+    |> List.truncate visible
+    |> List.mapi (fun row line ->
+        let line = fit (width - 3) line
+
+        if top + row = choice then
+            styled [ Ansi.Inverse ] (padRight width $" ▸ {line}")
+        else
+            $"   {line}"
+    )
+
+// A row of a list of games: its name, padded to the widest, then who sat at it
+// once its first instant is read
+let private gameRow
+    (nameWidth: int)
+    (seats: Map<string, Result<string list, string>>)
+    (mark: string)
+    (game: string)
+    : string =
+    let seated =
+        match Map.tryFind game seats with
+        | Some(Ok names) -> String.concat ", " names
+        | Some(Error _) -> "who sat here could not be read"
+        | None -> ""
+
+    $"{mark}{padRight nameWidth game}   {seated}"
+
+let private nameWidthOf (games: string list) : int =
+    games |> List.map visualLength |> List.fold max 0
+
+/// The games kept, newest first, each with who was seated at it once its first
+/// instant is read, for some to be picked to delete. A prompt, a question about
+/// the games picked or what came of deleting them, and the keys that answer
+/// it, takes the place of the caption and the keys
+let public RenderDeletions
+    (games: string list)
+    (seats: Map<string, Result<string list, string>>)
+    (choice: int)
+    (picked: Set<string>)
+    (prompt: (string * string) option)
+    : string =
+    let count = List.length games
+    let status = statusLine "delete: newest first" $"{picked.Count} of {count} picked"
+
+    let rows =
+        games
+        |> List.map (fun game -> gameRow (nameWidthOf games) seats (if picked.Contains game then "● " else "○ ") game)
+        |> Choices contentRows choice
+
+    let caption, footer =
+        match prompt, count with
+        | Some(question, answers), _ -> question |> fit (width - 2) |> centered width |> styled [ Ansi.Yellow ], answers
+        | None, 0 -> hint "no games are kept yet", "[q/esc] quit"
+        | None, _ ->
+            hint "pick the games to delete for good",
+            "[↕] move   [space] pick   [a] all   [enter] delete   [q/esc] quit"
+
+    Frame status caption (filled rows) "\n\n" (keys footer)
+
 let public RenderPlay
     (round: int)
     (instant: Instant)

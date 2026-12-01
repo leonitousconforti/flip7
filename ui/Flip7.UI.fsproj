@@ -15,6 +15,7 @@
     <Compile Include="Replay.fs" />
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
+    <Compile Include="Delete.fs" />
   </ItemGroup>
 
   <ItemGroup>
