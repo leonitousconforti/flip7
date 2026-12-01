@@ -499,8 +499,8 @@ let private view (model: Model) : string =
 /// with who was seated at each, run inference on some of them, to read how
 /// everyone plays, or delete some. Once a game, the inference or the deleting
 /// is quit, the menu is back where it led to it, until the menu itself is
-/// quit. The pace and the cache capacity are each game's and replay's
-let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) : Async<unit> =
+/// quit
+let public Run (host: Mvu.Host) : Async<unit> =
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
         | ListGames ->
@@ -533,7 +533,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                 try
                     match next with
                     | Replaying game ->
-                        do! Replay.Run host game game pace cacheCapacity
+                        do! Replay.Run host game game None None
                         return Ok []
                     | Inferring ->
                         do! Inference.Run host
@@ -542,10 +542,10 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                         do! Delete.Run host
                         return Ok []
                     | Simulating players ->
-                        do! Simulate.Run host players None pace cacheCapacity
+                        do! Simulate.Run host players None None None
                         return Ok []
                     | Playing seats ->
-                        let! said, _ = Play.Run host seats None pace
+                        let! said, _ = Play.Run host seats None None
                         return Ok said
                 with error ->
                     return Error error.Message

@@ -99,8 +99,7 @@ the one highlighted when none are, once `y` confirms it.
 the engine and Sage compiled to WebAssembly on a thread per core. Each push to
 main publishes it to <https://leonitousconforti.github.io/flip7/web/>. Run
 `dotnet run --project ui/web` and open the address it prints in Chrome. The page
-opens the menu, and `pace` and `cacheCapacity` in its address work as in the
-terminal app.
+opens the menu.
 
 Games are kept in the browser's IndexedDB, which every tab of the site shares, so
 Sage studies the games played in any tab, and the menu's replay follows a game

@@ -27,8 +27,8 @@ let public Frame (status: string) (caption: string) (content: string list) (bott
 /// take
 let public contentRows = playerSlots * 3
 
-// Text broken at spaces into lines as wide as the screen, less a margin
-let internal wrapped (text: string) : string list =
+/// Text broken at spaces into lines as wide as the screen, less a margin
+let public wrapped (text: string) : string list =
     text.Split ' '
     |> Array.fold
         (fun (lines: string list) word ->

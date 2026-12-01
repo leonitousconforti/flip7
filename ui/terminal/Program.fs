@@ -171,5 +171,5 @@ let main args =
         host |> Inference.Run |> withConsole
         0
     | None ->
-        withConsole (Main.Run ConsoleHost.host None None)
+        withConsole (Main.Run ConsoleHost.host)
         0

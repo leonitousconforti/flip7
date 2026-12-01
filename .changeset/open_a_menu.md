@@ -15,8 +15,7 @@ simulate or replay a game, run inference on games kept, or delete some.
 - Run inference and delete games open the views `flip7 inference` and
   `flip7 delete` open, and quitting them comes back to the menu.
 - The web app's page only opens the menu: its address no longer plays,
-  simulates, replays or deletes games, nor takes a `seed`. `pace` and
-  `cacheCapacity` still work.
+  simulates, replays or deletes games, nor takes any parameters.
 - `Play.Run` takes a table of `Play.Seat`s, which `Play.Lineup` deals from names
   and a seed as the command line does, and `Play.Check` and `Simulate.Check`
   check a table before it is played.
