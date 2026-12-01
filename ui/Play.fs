@@ -12,6 +12,14 @@ let private paceMilliseconds = 400
 let private terminalPrompt = "TerminalPrompt"
 let private sageName = "Sage"
 
+// What every seat a guest plays from another device is asked under. The host
+// answers each such question by putting it to that guest
+let private guestPrompt = "Guest"
+
+// Who plays a guest's seat once the guest has left the table: a bot that plays
+// as people tend to and aims at random
+let private standIn = Strategy.PlaysLikeAHuman 20u
+
 /// The bots that fill the seats people leave open, each playing the same
 /// strategy under the same name in every game, so that studying earlier games
 /// by name learns each bot, where a name dealt a new strategy every game would
@@ -30,10 +38,12 @@ let public Bots = [
 ]
 
 /// Who sits in a seat at a game played here: a person, asked at their turns,
-/// Sage, or one of the bots, by name
+/// a guest, a person invited to play at another device, who joins before the
+/// game is dealt, Sage, or one of the bots, by name
 [<RequireQualifiedAccess>]
 type public Seat =
     | Person of name: string
+    | Guest of name: string
     | Sage
     | Bot of name: string
 
@@ -41,36 +51,45 @@ type public Seat =
     member seat.Name: string =
         match seat with
         | Person name
+        | Guest name
         | Bot name -> name
         | Sage -> sageName
 
-// The names of the people seated, in the order they sit
-let private peopleAt (seats: Seat list) : string list =
-    seats
-    |> List.choose (fun seat ->
-        match seat with
-        | Seat.Person name -> Some name
-        | _ -> None
-    )
-
 /// A table checked before it is played at: one to five seats, at least one of
-/// them a person's, every person named, with spaces around a name dropped,
-/// since a name is shown padded to its column where they cannot be seen, no two
-/// players named alike regardless of case, since they would look alike at the
-/// table, no person under an AI's name, whether or not that AI is seated, since
-/// Sage studies everyone by name, and Sage and each bot seated once at most.
-/// The error says what is wrong
+/// them a person's here, who invites any guests, every person and guest named,
+/// with spaces around a name dropped, since a name is shown padded to its column
+/// where they cannot be seen, no two players named alike regardless of case,
+/// since they would look alike at the table, no person under an AI's name,
+/// whether or not that AI is seated, since Sage studies everyone by name, and
+/// Sage and each bot seated once at most. The error says what is wrong
 let public Check (seats: Seat list) : Result<Seat list, string> =
     let seats =
         seats
         |> List.map (fun seat ->
             match seat with
             | Seat.Person name -> Seat.Person(name.Trim())
+            | Seat.Guest name -> Seat.Guest(name.Trim())
             | seat -> seat
         )
 
     let names = seats |> List.map _.Name
-    let people = peopleAt seats
+
+    let people =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Person name
+            | Seat.Guest name -> Some name
+            | _ -> None
+        )
+
+    let here =
+        seats
+        |> List.exists (fun seat ->
+            match seat with
+            | Seat.Person _ -> true
+            | _ -> false
+        )
 
     let folded (name: string) = name.ToUpperInvariant()
     let reserved = sageName :: List.map fst Bots
@@ -91,6 +110,8 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
         Error "A table seats one to five players."
     elif people.IsEmpty then
         Error "Seat at least one person to play: a table of AIs alone is a simulation."
+    elif not here then
+        Error "Seat a person here too, to invite the guests to the table."
     elif people |> List.exists String.IsNullOrWhiteSpace then
         Error "Player names must not be empty."
     elif unknown.IsSome then
@@ -243,28 +264,13 @@ type private EditException(splice: Editor.Splice) =
     inherit Exception()
     member _.Splice = splice
 
-type private Prompt = {
-    Round: uint
-    Turn: uint
-    At: int
-    Player: Player
-    Others: Player list
-    Finished: Player list
-    Deck: Deck
-    Discards: Deck
-}
+// A hit or stand asked of the person at the keyboard, as a guest is sent one
+type private Prompt = Wire.Prompt
 
-// An action card the human has to give to someone. There is no round or turn
-// here: a targeting decider is not told them, which is also why the editor
-// cannot be opened mid-aim - it needs both to splice a timeline
-type private Aim = {
-    At: int
-    Ask: Strategy.Ask
-    Chooser: Player
-    Candidates: Player list
-    Deck: Deck
-    Discards: Deck
-}
+// An action card the person at the keyboard has to give to someone. There is
+// no round or turn here: a targeting decider is not told them, which is also
+// why the editor cannot be opened mid-aim - it needs both to splice a timeline
+type private Aim = Wire.Aim
 
 type private Decision =
     | Answered of Strategy.HitOrStand
@@ -294,6 +300,15 @@ type private Model = {
     Scrubber: Scrubber.Model
     // The answer to the current prompt: declaring it here is what sends it
     Resolved: Decision option
+    // Whether the table is shared with apps on other devices. An edit would
+    // change the game under everyone at it, so the editor never opens, and a
+    // player may leave between turns rather than only at their own
+    Shared: bool
+    // What to say while nobody here is asked anything, such as who has left
+    Notice: string option
+    // Whether the host has left a game it never finished, so that any key
+    // leaves
+    Ended: bool
     Quit: bool
 }
 
@@ -301,6 +316,11 @@ type private Msg =
     | Pressed of Mvu.Key
     | Prompted of Prompt
     | Aiming of Aim
+    // The table waits on someone at another device, asked once the instants
+    // before an index were written
+    | Waiting of at: int * name: string
+    | Noticed of string
+    | Over
     | Scrubbed of Scrubber.Msg
     | Quitted
     | Tick
@@ -317,6 +337,9 @@ let private init: Model = {
     Editor = None
     Scrubber = Scrubber.Empty
     Resolved = None
+    Shared = false
+    Notice = None
+    Ended = false
     Quit = false
 }
 
@@ -377,6 +400,9 @@ let private gameOver (model: Model) : bool =
     && snapshot.Count > 0
     && showing model = Some(snapshot.Count - 1)
 
+// The host has left a game it never finished, so nothing more of it will come
+let private abandoned (model: Model) : bool = model.Ended
+
 // The editor's players come from the prompt in rotation order, but its rows
 // follow the shown frame's order, which the store already emits seated
 let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
@@ -431,6 +457,12 @@ let private update (msg: Msg) (model: Model) : Model =
             AskedAt = Map.add aim.At aim.Chooser.Name model.AskedAt
             Resolved = None
       }
+
+    | Waiting(at, name) -> { model with AskedAt = Map.add at name model.AskedAt }
+
+    | Noticed notice -> { model with Notice = Some notice }
+
+    | Over -> { model with Ended = true }
 
     | Quitted -> { model with Quit = true }
 
@@ -490,10 +522,15 @@ let private update (msg: Msg) (model: Model) : Model =
               }
             | ConsoleKey.Q
             | ConsoleKey.Escape -> { model with Prompt = None; Resolved = Some Quitting }
-            | ConsoleKey.E -> { model with Editor = Some(editorFor model prompt) }
+            | ConsoleKey.E when not model.Shared -> { model with Editor = Some(editorFor model prompt) }
             | _ -> model
 
-        | _, _, _ when gameOver model -> { model with Quit = true }
+        | _, _, _ when gameOver model || abandoned model -> { model with Quit = true }
+
+        // At a table shared with other devices nobody here need be asked
+        // anything to leave: a guest's host plays on without them, and a host
+        // stops the game and tells its guests
+        | _ when model.Shared && (key.Key = ConsoleKey.Q || key.Key = ConsoleKey.Escape) -> { model with Quit = true }
         | _ -> model
 
 let private effects (before: Model) (after: Model) : Effect list = [
@@ -512,10 +549,13 @@ let private viewKey (model: Model) =
     parked model,
     model.Choice,
     gameOver model,
+    abandoned model,
+    model.Notice,
     model.Scrubber.Frame,
     model.Scrubber.Snapshot.RoundOf model.Scrubber.Cursor
 
-let private promptFooter (prompt: Prompt) : string =
+// The editor is offered only at a table no other device shares
+let private promptFooter (shared: bool) (prompt: Prompt) : string =
     let bust =
         Simulation.probabilityToBust prompt.Deck prompt.Discards prompt.Player.Hand (List.isEmpty prompt.Others)
         * 100.0
@@ -523,7 +563,13 @@ let private promptFooter (prompt: Prompt) : string =
     let ev =
         Simulation.expectedValueOfHit prompt.Deck prompt.Discards prompt.Player.Hand
 
-    $"{prompt.Player.Name}: %d{Hand.Score prompt.Player.Hand}pts in hand, %.0f{bust}%% bust, EV %+.1f{ev}   [h]it   [s]tand   [e]dit   [q]uit"
+    let keys =
+        if shared then
+            "[h]it   [s]tand   [q]uit"
+        else
+            "[h]it   [s]tand   [e]dit   [q]uit"
+
+    $"{prompt.Player.Name}: %d{Hand.Score prompt.Player.Hand}pts in hand, %.0f{bust}%% bust, EV %+.1f{ev}   {keys}"
     |> centered width
     |> styled [ Ansi.Bright ]
 
@@ -564,7 +610,7 @@ let private view (game: string) (model: Model) : string =
 
             let footer =
                 match asking model, aiming model with
-                | Some prompt, _ -> promptFooter prompt
+                | Some prompt, _ -> promptFooter model.Shared prompt
                 | _, Some aim -> aimFooter aim (chosen model aim)
                 | _ when gameOver model ->
                     let winner = instant.Players |> List.maxBy (fun player -> player.FirmScore)
@@ -572,7 +618,18 @@ let private view (game: string) (model: Model) : string =
                     $"game over: {winner.Name} wins with {winner.FirmScore}pts!   [any key]"
                     |> centered width
                     |> styled [ Ansi.BrightGreen ]
-                | _ -> keys "[q at your turn] quit"
+                | _ when abandoned model ->
+                    "the host left the game   [any key]" |> centered width |> styled [ Ansi.Yellow ]
+                | _ ->
+                    let quit =
+                        if model.Shared then
+                            "[q] leave"
+                        else
+                            "[q at your turn] quit"
+
+                    match model.Notice with
+                    | Some notice -> $"{notice}   {quit}" |> centered width |> styled [ Ansi.Yellow ]
+                    | None -> keys quit
 
             RenderPlay round instant prompting aimedAt footer
 
@@ -603,22 +660,112 @@ let private readOf (sage: Sage) (name: string) : string =
     | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
     | None, None -> $"Sage never saw {name} decide"
 
-/// Plays a game at a table on a host, returning what to say once the game is
-/// off the screen, since anything shown while the game is on screen is drawn
-/// over, and the seed it dealt, so that each app can say how to deal the game
-/// again. A table Check refuses raises ArgumentException with what is wrong
-let public Run
+// Runs the table on a host until it quits, returning the model it quit on and
+// what drive returned: the store reads the game as it is kept, drive connects
+// whatever plays the game, and resolve takes each decision made at the
+// keyboard. A shared table is one other devices play at too
+let private table
     (host: Mvu.Host)
-    (seatsAsGiven: Seat list)
+    (game: string)
+    (store: Persistence.TimelineStore)
+    (shared: bool)
+    (drive: (Msg -> unit) -> Task<unit>)
+    (resolve: (Msg -> unit) -> Decision -> unit)
+    : Async<Model * Task<unit>> =
+    let execute (dispatch: Msg -> unit) : Effect -> unit =
+        fun effect ->
+            match effect with
+            | Resolve decision -> resolve dispatch decision
+            | Scrub effect -> Scrubber.Execute store (Scrubbed >> dispatch) effect
+
+    Mvu.run host {
+        Init = { init with Shared = shared }
+        Update = update
+        Effects = effects
+        Execute = execute
+        Subscribe = drive
+        ViewKey = viewKey
+        View = view game
+        Quit = fun model -> model.Quit
+        Key = Pressed
+        Tick = Tick
+    }
+
+// A guest at the table, as its host sees it: the connection, and the answers
+// read off it, which wait for the question they answer to take them. A guest
+// who leaves, or whose connection closes, is gone for good, and every question
+// put to it from then on is answered as having no answer. Released, a guest
+// answers no more questions, while the connection stays open to say goodbye
+type private Guest(name: string, peer: Mvu.Peer) =
+    let answers = Channel.CreateUnbounded<Wire.Message>()
+    let gone = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+
+    do
+        async {
+            let mutable listening = true
+
+            while listening do
+                match! peer.Receive with
+                | None -> listening <- false
+                | Some message ->
+                    match Wire.Deserialize message with
+                    | Ok(Wire.Answered _ as answer)
+                    | Ok(Wire.Aimed _ as answer) -> answers.Writer.TryWrite answer |> ignore
+                    | Ok Wire.Left -> listening <- false
+                    | _ -> ()
+
+            answers.Writer.TryComplete() |> ignore
+            gone.TrySetResult() |> ignore
+        }
+        |> Async.Start
+
+    member _.Name = name
+
+    /// Completes once the guest has left the table
+    member _.Gone: Task = gone.Task
+
+    member _.Send(message: string) : unit = peer.Send message
+
+    /// Puts a question asked at an index to the guest and awaits its answer,
+    /// or None once the guest is gone or released
+    member _.Ask(question: Wire.Message, at: int) : Async<Wire.Message option> = async {
+        peer.Send(Wire.Serialize question)
+
+        let rec answer () = async {
+            match! answers.Reader.WaitToReadAsync() |> Async.Await with
+            | false -> return None
+            | true ->
+                match answers.Reader.TryRead() with
+                | true, (Wire.Answered(answeredAt, _) as answered) when answeredAt = at -> return Some answered
+                | true, (Wire.Aimed(aimedAt, _) as aimed) when aimedAt = at -> return Some aimed
+                | _ -> return! answer ()
+        }
+
+        return! answer ()
+    }
+
+    member _.Release() : unit = answers.Writer.TryComplete() |> ignore
+
+    member _.Close() : unit = peer.Close()
+
+// Deals and plays a game at a table on a host, each guest playing at their
+// own device, over the connection they joined with
+let private deal
+    (host: Mvu.Host)
+    (seats: Seat list)
+    (peers: Map<string, Mvu.Peer>)
     (seed: int option)
     (pace: int option)
     : Async<string list * int> = async {
-    let seats =
-        match Check seatsAsGiven with
-        | Ok seats -> seats
-        | Error problem -> raise (ArgumentException problem)
-
-    let humanNames = peopleAt seats
+    // Everyone asked at their turns, here or at other devices
+    let people =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Person name
+            | Seat.Guest name -> Some name
+            | _ -> None
+        )
 
     let sageSeated = seats |> List.contains Seat.Sage
 
@@ -629,13 +776,15 @@ let public Run
 
     let paceMs = defaultArg pace paceMilliseconds
 
-    // Bots aim their action cards at random and the humans are asked. Sage's
-    // labels name no decider but Sage, which answers for its seat itself
+    // Bots aim their action cards at random and the people are asked, here or
+    // at their own devices. Sage's labels name no decider but Sage, which
+    // answers for its seat itself
     let players =
         seats
         |> List.map (fun seat ->
             match seat with
             | Seat.Person name -> name, Strategy.Custom terminalPrompt, Targeting.ChoosesExternally terminalPrompt
+            | Seat.Guest name -> name, Strategy.Custom guestPrompt, Targeting.ChoosesExternally guestPrompt
             | Seat.Sage -> sageName, Strategy.Custom sageName, Targeting.ChoosesExternally sageName
             | Seat.Bot name -> name, List.find (fst >> (=) name) Bots |> snd, Targeting.ChoosesRandomly
         )
@@ -656,6 +805,21 @@ let public Run
     // each prompt with it so the viewer can catch up before asking
     let mutable written = 0
 
+    // Each guest, by the seat they play
+    let guests = peers |> Map.map (fun name peer -> Guest(name, peer))
+
+    // Says the same to every guest
+    let broadcast (message: Wire.Message) : unit =
+        if not guests.IsEmpty then
+            let text = Wire.Serialize message
+
+            for guest in guests.Values do
+                guest.Send text
+
+    // Set once the table here has been left before the game ended, so that the
+    // engine stops wherever it is rather than playing on unwatched
+    let mutable quitting = false
+
     // The one reply channel. The engine suspends at each prompt, so prompts are
     // strictly sequential and a single shared channel is safe by construction;
     // and channels never run continuations synchronously by default, so
@@ -663,12 +827,19 @@ let public Run
     // inline
     let replies = Channel.CreateUnbounded<Decision>()
 
+    // What Sage made of every person at the table, here or at other devices
+    let readings () : string list =
+        match sage with
+        | Some sage -> people |> List.map (readOf sage)
+        | None -> []
+
     let decider (dispatch: Msg -> unit) : Strategy.Decider =
         Strategy.Decider.Default
         |> Strategy.addTargetingStrategy
             terminalPrompt
             (fun _random _history ask chooser candidates finished decks -> async {
                 let deck, discards = decks
+                broadcast (Wire.Asking(written, chooser.Name))
 
                 dispatch (
                     Aiming {
@@ -692,6 +863,7 @@ let public Run
             terminalPrompt
             (fun _random _history round turn player others finished decks -> async {
                 let deck, discards = decks
+                broadcast (Wire.Asking(written, player.Name))
 
                 dispatch (
                     Prompted {
@@ -712,6 +884,81 @@ let public Run
                 | Quitting -> return raise (QuitException())
                 | decision -> return invalidOp $"answered a hit-or-stand ask with {decision}"
             })
+        // A guest's seat is asked over its connection, and the table here marks
+        // whom it waits on as the guests' screens do. A guest who has left, or
+        // whose answer names nobody the card can go to, is answered for by a
+        // stand-in bot on the question's own Random, unless the table here was
+        // left, which stops the game
+        |> Strategy.addHitOrStandStrategy
+            guestPrompt
+            (fun random history round turn player others finished decks -> async {
+                let deck, discards = decks
+                let at = written
+                dispatch (Waiting(at, player.Name))
+                broadcast (Wire.Asking(at, player.Name))
+
+                let prompt: Prompt = {
+                    Round = round
+                    Turn = turn
+                    At = at
+                    Player = player
+                    Others = others
+                    Finished = finished
+                    Deck = deck
+                    Discards = discards
+                }
+
+                match! guests[player.Name].Ask(Wire.Prompted prompt, at) with
+                | Some(Wire.Answered(_, choice)) -> return choice
+                | _ when quitting -> return raise (QuitException())
+                | _ ->
+                    return!
+                        Strategy.Decider.Default.HitOrStand
+                            random
+                            standIn
+                            history
+                            round
+                            turn
+                            player
+                            others
+                            finished
+                            decks
+            })
+        |> Strategy.addTargetingStrategy
+            guestPrompt
+            (fun random history ask chooser candidates finished decks -> async {
+                let deck, discards = decks
+                let at = written
+                dispatch (Waiting(at, chooser.Name))
+                broadcast (Wire.Asking(at, chooser.Name))
+
+                let aim: Aim = {
+                    At = at
+                    Ask = ask
+                    Chooser = chooser
+                    Candidates = candidates
+                    Deck = deck
+                    Discards = discards
+                }
+
+                let candidate (name: string) =
+                    candidates |> List.tryFind (fun candidate -> candidate.Name = name)
+
+                match! guests[chooser.Name].Ask(Wire.Aiming aim, at) with
+                | Some(Wire.Aimed(_, name)) when (candidate name).IsSome -> return (candidate name).Value
+                | _ when quitting -> return raise (QuitException())
+                | _ ->
+                    return!
+                        Strategy.Decider.Default.Target
+                            random
+                            Targeting.ChoosesRandomly
+                            history
+                            ask
+                            chooser
+                            candidates
+                            finished
+                            decks
+            })
 
     // The driver: drains the engine into the host until the game ends on its
     // own. A quit or an edit unwinds the paused engine with an exception, which
@@ -722,6 +969,17 @@ let public Run
     // it follows the game, so the continuation after an edit is played on that
     // decider too
     let drive (dispatch: Msg -> unit) : Task<unit> =
+        // The table here is told when a guest leaves. The other guests see a
+        // bot play on in that seat
+        for guest in guests.Values do
+            async {
+                do! guest.Gone |> Async.Await
+
+                if not quitting then
+                    dispatch (Noticed $"{guest.Name} left, so a bot plays their seat")
+            }
+            |> Async.Start
+
         let decide =
             match sage with
             | Some sage ->
@@ -744,9 +1002,11 @@ let public Run
             try
                 do!
                     timeline
+                    |> AsyncSeq.takeWhile (fun _ -> not quitting)
                     |> Persistence.WriteTimelineLazyFrom (host.Persistence.Write game) written
                     |> AsyncSeq.iter (fun instant ->
                         drained <- instant :: drained
+                        broadcast (Wire.Kept(written, instant))
                         written <- written + 1
                     )
             with
@@ -756,36 +1016,224 @@ let public Run
                 return! drain fork
         }
 
-        let driver = (random, decide, players) |||> Timeline.SimulateWithDecider |> drain
+        // The guests hear what Sage made of everyone as soon as nothing more
+        // of the game will come, rather than once the screen here is left
+        let driver = async {
+            do! (random, decide, players) |||> Timeline.SimulateWithDecider |> drain
+            broadcast (Wire.Ended(readings ()))
+        }
 
         Async.StartAsTask driver
 
-    let execute (dispatch: Msg -> unit) : Effect -> unit =
-        fun effect ->
-            match effect with
-            | Resolve decision -> replies.Writer.TryWrite decision |> ignore
-            | Scrub effect -> Scrubber.Execute store (Scrubbed >> dispatch) effect
+    // Every guest learns what the game is kept as before its first instant
+    broadcast (Wire.Started game)
 
-    let! _, driver =
-        Mvu.run host {
-            Init = init
-            Update = update
-            Effects = effects
-            Execute = execute
-            Subscribe = drive
-            ViewKey = viewKey
-            View = view game
-            Quit = fun model -> model.Quit
-            Key = Pressed
-            Tick = Tick
-        }
+    let resolve (_: Msg -> unit) (decision: Decision) : unit =
+        replies.Writer.TryWrite decision |> ignore
+
+    let! _, driver = table host game store (not guests.IsEmpty) drive resolve
+
+    // Left before the game ended, the engine stops wherever it waits: on a
+    // question to this table, which the quit answers, on a guest, who is let
+    // go, or on its next instant
+    quitting <- true
+    replies.Writer.TryWrite Quitting |> ignore
+
+    for guest in guests.Values do
+        guest.Release()
 
     do! driver |> Async.Await
 
-    let said =
-        match sage with
-        | Some sage -> humanNames |> List.map (readOf sage)
-        | None -> []
+    let said = readings ()
+
+    // The guests have heard all there is to say, and are given a moment to
+    // take it in before the connections close
+    if not guests.IsEmpty then
+        do! Async.Sleep 500
+
+        for guest in guests.Values do
+            guest.Close()
 
     return said, seed
+}
+
+/// Plays a game at a table on a host, returning what to say once the game is
+/// off the screen, since anything shown while the game is on screen is drawn
+/// over, and the seed it dealt, if it dealt one, so that each app can say how
+/// to deal the game again. Every guest is invited in a lobby first and plays at
+/// their own device, and a table left before all of them have joined is never
+/// dealt. A table Check refuses raises ArgumentException with what is wrong
+let public Run
+    (host: Mvu.Host)
+    (seatsAsGiven: Seat list)
+    (seed: int option)
+    (pace: int option)
+    : Async<string list * int option> = async {
+    let seats =
+        match Check seatsAsGiven with
+        | Ok seats -> seats
+        | Error problem -> raise (ArgumentException problem)
+
+    let here =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Person name -> Some name
+            | _ -> None
+        )
+
+    let invited =
+        seats
+        |> List.choose (fun seat ->
+            match seat with
+            | Seat.Guest name -> Some name
+            | _ -> None
+        )
+
+    // Everyone invited joins before the game is dealt
+    let! guests =
+        if invited.IsEmpty then
+            async.Return(Some Map.empty)
+        else
+            Lobby.Invite host (String.concat " and " here) invited
+
+    match guests with
+    | None -> return [ "The table was left before everyone invited joined, so no game was dealt." ], None
+    | Some guests ->
+        let! said, seed = deal host seats guests seed pace
+        return said, Some seed
+}
+
+// The name a guest keeps a game as: when it started here, a second later for
+// each name taken, such as the host's own when it plays on the same device
+let rec private keptAs (host: Mvu.Host) (hostGame: string) (at: DateTime) : Async<string> = async {
+    let name = at.ToString Mvu.Host.NameFormat
+    let! games = host.Persistence.Games
+    let taken = List.contains name games
+
+    if taken || name = hostGame then
+        return! keptAs host hostGame (at.AddSeconds 1.0)
+    else
+        return name
+}
+
+// Plays a seat at a game another device hosts, over the connection made in
+// the lobby: every instant the host sends is kept here, so the game can be
+// replayed later and Sage studies it as it does a game played here, and every
+// question put to the seat is asked here and answered back
+let private follow
+    (host: Mvu.Host)
+    (invitation: Wire.Invite)
+    (peer: Mvu.Peer)
+    (hostGame: string)
+    (pace: int option)
+    : Async<string list> = async {
+    let! game = keptAs host hostGame DateTime.Now
+
+    use store = Scrubber.Open host game (Some(defaultArg pace paceMilliseconds)) None
+
+    // What the host said at the end, and whether it has finished saying
+    // anything, having ended the game or left it
+    let mutable said: string list = []
+    let mutable ended = false
+
+    // Whether the last instant the host sent ends the game, as the RoundEnded
+    // in which someone first reaches 200 points does
+    let mutable finished = false
+
+    // The index of the question open at this seat, which its answer names
+    let mutable asked = 0
+
+    // The connection is read in order. Instants are kept in the order they
+    // come, behind whatever is being written, and a question waits on screen
+    // until the instants before it have been shown
+    let drive (dispatch: Msg -> unit) : Task<unit> =
+        let instants = Channel.CreateUnbounded<Instant>()
+
+        let keeping =
+            asyncSeq {
+                let mutable more = true
+
+                while more do
+                    let! ready = instants.Reader.WaitToReadAsync() |> Async.Await
+
+                    match ready, instants.Reader.TryRead() with
+                    | true, (true, instant) -> yield instant
+                    | true, _ -> ()
+                    | false, _ -> more <- false
+            }
+            |> Persistence.WriteTimelineLazy(host.Persistence.Write game)
+            |> AsyncSeq.iter ignore
+
+        async {
+            let! kept = Async.StartChild keeping
+            let mutable listening = true
+
+            while listening do
+                match! peer.Receive with
+                | None -> listening <- false
+                | Some message ->
+                    match Wire.Deserialize message with
+                    | Ok(Wire.Kept(_, instant)) ->
+                        finished <-
+                            instant.Event.IsRoundEnded
+                            && instant.Players |> List.exists (fun player -> player.FirmScore >= 200u)
+
+                        instants.Writer.TryWrite instant |> ignore
+                    | Ok(Wire.Asking(at, name)) -> dispatch (Waiting(at, name))
+                    | Ok(Wire.Prompted prompt) ->
+                        asked <- prompt.At
+                        dispatch (Prompted prompt)
+                    | Ok(Wire.Aiming aim) ->
+                        asked <- aim.At
+                        dispatch (Aiming aim)
+                    | Ok(Wire.Ended lines) ->
+                        said <- lines
+                        listening <- false
+                    | _ -> ()
+
+            instants.Writer.TryComplete() |> ignore
+            do! kept
+            ended <- true
+
+            // A game played to its end is over once its last instant is shown,
+            // which may be a while after the host says so, as this screen
+            // shows the game at its own pace
+            if not finished then
+                dispatch Over
+        }
+        |> Async.StartAsTask
+
+    let resolve (dispatch: Msg -> unit) (decision: Decision) : unit =
+        match decision with
+        | Answered choice -> peer.Send(Wire.Serialize(Wire.Answered(asked, choice)))
+        | Aimed player -> peer.Send(Wire.Serialize(Wire.Aimed(asked, player.Name)))
+        | Forked _
+        | Quitting -> dispatch Quitted
+
+    let! _, driver = table host game store true drive resolve
+
+    // Leaving before the host is done tells it, so a bot takes the seat
+    if not ended then
+        peer.Send(Wire.Serialize Wire.Left)
+
+    peer.Close()
+    do! driver |> Async.Await
+
+    return
+        said
+        @ [
+            $"You sat as {invitation.Seat} at {invitation.From}'s table. The game is kept here as {game}."
+        ]
+}
+
+/// Joins a game another device hosts, from an invitation, asked for unless
+/// given, whether as its code or a link with it: the reply to send back is
+/// shown, and once the host takes it and everyone invited has joined, the game
+/// is played here as at the host, every instant of it kept here too. Returns
+/// what to say once the game is off the screen
+let public Join (host: Mvu.Host) (invite: string option) (pace: int option) : Async<string list> = async {
+    match! Lobby.Join host invite with
+    | None -> return []
+    | Some(invitation, peer, hostGame) -> return! follow host invitation peer hostGame pace
 }
