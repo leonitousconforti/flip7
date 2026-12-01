@@ -274,8 +274,17 @@ let public Render (editor: Model) : string =
     let pdf = editor.Deck |> Deck.pdf
     let cdf = editor.Deck |> Deck.cdf
     let gap = String.replicate 4 " "
-    let pdf3 = pdf |> Map.toList |> normalizeDistribution |> sparkline 3 cursorCard
-    let cdf3 = cdf |> Map.toList |> normalizeDistribution |> sparkline 3 cursorCard
+
+    let pdf3 =
+        pdf
+        |> Map.toList
+        |> Sparkline.NormalizeDistribution
+        |> Sparkline.View 3 cursorCard
+    let cdf3 =
+        cdf
+        |> Map.toList
+        |> Sparkline.NormalizeDistribution
+        |> Sparkline.View 3 cursorCard
 
     let ec = (sprintf "ec:     %s" (Deck.ec editor.Deck |> string)).PadRight 20
     let ev = (sprintf "ev:     %.2f" (Deck.ev editor.Deck)).PadRight 20
