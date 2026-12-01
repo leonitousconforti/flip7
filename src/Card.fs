@@ -52,31 +52,6 @@ type public Card =
     | ModifierCard of Card.ModifierCard
     | ValueCard of Card.ValueCard
 
-    static let all = [
-        ActionCard Card.Deal3
-        ActionCard Card.Freeze
-        ActionCard Card.SecondChance
-        ModifierCard Card.Plus2
-        ModifierCard Card.Plus4
-        ModifierCard Card.Plus6
-        ModifierCard Card.Plus8
-        ModifierCard Card.Plus10
-        ModifierCard Card.Double
-        ValueCard Card.Zero
-        ValueCard Card.One
-        ValueCard Card.Two
-        ValueCard Card.Three
-        ValueCard Card.Four
-        ValueCard Card.Five
-        ValueCard Card.Six
-        ValueCard Card.Seven
-        ValueCard Card.Eight
-        ValueCard Card.Nine
-        ValueCard Card.Ten
-        ValueCard Card.Eleven
-        ValueCard Card.Twelve
-    ]
-
     static member public Parse(string: string) : Card =
         match string with
         | "Deal3" -> ActionCard Card.Deal3
@@ -113,7 +88,30 @@ type public Card =
     /// Every card there is, once each, in Card's structural order: the
     /// actions, then the modifiers, then the values.
     /// </summary>
-    static member public All: Card list = all
+    static member public All: Card list = [
+        ActionCard Card.Deal3
+        ActionCard Card.Freeze
+        ActionCard Card.SecondChance
+        ModifierCard Card.Plus2
+        ModifierCard Card.Plus4
+        ModifierCard Card.Plus6
+        ModifierCard Card.Plus8
+        ModifierCard Card.Plus10
+        ModifierCard Card.Double
+        ValueCard Card.Zero
+        ValueCard Card.One
+        ValueCard Card.Two
+        ValueCard Card.Three
+        ValueCard Card.Four
+        ValueCard Card.Five
+        ValueCard Card.Six
+        ValueCard Card.Seven
+        ValueCard Card.Eight
+        ValueCard Card.Nine
+        ValueCard Card.Ten
+        ValueCard Card.Eleven
+        ValueCard Card.Twelve
+    ]
 
     member public self.Value: ScoreBuckets =
         match self with

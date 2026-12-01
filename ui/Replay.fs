@@ -44,13 +44,13 @@ type private Effect =
 
 let private moveCursor (snapshot: Persistence.Snapshot) (cursor: int) (key: ConsoleKey) : int option =
     match key with
-    | ConsoleKey.Q
+    | ConsoleKey.Q -> None
     | ConsoleKey.Escape -> None
     | ConsoleKey.LeftArrow -> Some(max 0 (cursor - 1))
     | ConsoleKey.RightArrow -> Some(min (snapshot.Count - 1) (cursor + 1))
-    | ConsoleKey.UpArrow
+    | ConsoleKey.UpArrow -> Some(snapshot.NextRoundEnded cursor)
     | ConsoleKey.PageUp -> Some(snapshot.NextRoundEnded cursor)
-    | ConsoleKey.DownArrow
+    | ConsoleKey.DownArrow -> Some(snapshot.PrevRoundEnded cursor)
     | ConsoleKey.PageDown -> Some(snapshot.PrevRoundEnded cursor)
     | ConsoleKey.End -> Some(snapshot.Count - 1)
     | ConsoleKey.Home -> Some 0
