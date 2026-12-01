@@ -337,4 +337,4 @@ let public Render (editor: Model) : string =
             |> centered 80
             |> styled [ Ansi.Dim; Ansi.Cyan ]
 
-    Render.Frame status caption content bottom footer
+    Frame status caption content bottom footer

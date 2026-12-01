@@ -15,7 +15,14 @@
     <Compile Include="components/MultiSelect.fs" />
 
     <Compile Include="shared/Stats.fs" />
-    <Compile Include="shared/Render.fs" />
+
+    <Compile Include="renderers/Layout.fs" />
+    <Compile Include="renderers/Players.fs" />
+    <Compile Include="renderers/ReplayScreen.fs" />
+    <Compile Include="renderers/PlayScreen.fs" />
+    <Compile Include="renderers/GameRows.fs" />
+    <Compile Include="renderers/DeleteScreen.fs" />
+
     <Compile Include="shared/Editor.fs" />
 
     <Compile Include="Replay.fs" />
