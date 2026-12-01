@@ -8,8 +8,6 @@ open FSharp.Control
 
 open Flip7
 
-let private width = 80
-let private playerSlots = 5
 let private paceMilliseconds = 400
 let private terminalPrompt = "TerminalPrompt"
 let private sageName = "Sage"
@@ -330,7 +328,6 @@ let private parked (model: Model) : string option =
 // The game is over once the final instant of a complete timeline has been shown
 let private gameOver (model: Model) : bool =
     let snapshot = model.Snapshot
-
     snapshot.IsComplete
     && snapshot.Count > 0
     && showing model = Some(snapshot.Count - 1)
@@ -549,7 +546,7 @@ let private view (game: string) (model: Model) : string =
                     $"game over: {winner.Name} wins with {winner.FirmScore}pts!   [any key]"
                     |> centered width
                     |> styled [ Ansi.BrightGreen ]
-                | _ -> "[q at your turn] quit" |> centered width |> styled [ Ansi.Dim; Ansi.Cyan ]
+                | _ -> keys "[q at your turn] quit"
 
             RenderPlay round instant prompting aimedAt footer
 
