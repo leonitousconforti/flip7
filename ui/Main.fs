@@ -391,10 +391,7 @@ let private update (msg: Msg) (model: Model) : Model =
                 Seats = Seats.Want games model.Seats
         }
 
-    | Seated(game, seated) -> {
-        model with
-            Seats = Seats.Landed game seated model.Seats
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     | Pressed key ->
         match model.Screen with

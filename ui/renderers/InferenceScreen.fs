@@ -33,9 +33,7 @@ let public RenderPicks
                 "no games are kept yet"
         )
 
-    let rows =
-        games
-        |> MultiSelect.View width 7 (Seats.Row games.Select.Items seats)
+    let rows = games |> MultiSelect.View width 7 (Seats.Row games.Select.Items seats)
 
     // A player's tally over every round, per game picked, then per game they
     // sat at

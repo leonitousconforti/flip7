@@ -21,8 +21,7 @@ let public RenderGames (games: Select.Model<string>) (seats: Seats.Model) : stri
                 "no games are kept yet"
         )
 
-    let rows =
-        games |> Select.View width contentRows (Seats.Row games.Items seats)
+    let rows = games |> Select.View width contentRows (Seats.Row games.Items seats)
 
     let footer =
         if count > 0 then

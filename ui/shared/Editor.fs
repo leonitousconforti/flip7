@@ -71,7 +71,6 @@ type public Outcome =
     | Editing of Model
     | Committed of Splice
 
-
 let private updateHand (name: string) (edit: Hand -> Hand) (editor: Model) : Model =
     let update =
         List.map (fun (player: Player) ->

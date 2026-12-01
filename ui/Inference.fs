@@ -256,10 +256,7 @@ let private update (msg: Msg) (model: Model) : Model =
             Listing = false
       }
 
-    | Seated(game, seated) -> {
-        model with
-            Seats = Seats.Landed game seated model.Seats
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     | Counted(game, stats) -> {
         model with

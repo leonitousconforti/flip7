@@ -79,10 +79,7 @@ let private update (msg: Msg) (model: Model) : Model =
                 Seats = Seats.Want games model.Seats
         }
 
-    | Seated(game, seated) -> {
-        model with
-            Seats = Seats.Landed game seated model.Seats
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     // The games deleted are forgotten, and a picker on one of them moves to the
     // next game kept after it, or else the last

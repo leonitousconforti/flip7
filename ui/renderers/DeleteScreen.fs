@@ -15,8 +15,7 @@ let public RenderDeletions
         statusLine "delete: newest first" $"{games.Picked.Count} of {count} picked"
 
     let rows =
-        games
-        |> MultiSelect.View width contentRows (Seats.Row games.Select.Items seats)
+        games |> MultiSelect.View width contentRows (Seats.Row games.Select.Items seats)
 
     let caption, footer =
         match prompt, count with

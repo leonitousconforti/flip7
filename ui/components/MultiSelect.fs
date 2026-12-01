@@ -19,10 +19,7 @@ let public Key (rows: int) (key: ConsoleKey) (multi: Model<'item>) : Model<'item
         multi with
             Picked = Set.remove item multi.Picked
       }
-    | ConsoleKey.Spacebar, Some item -> {
-        multi with
-            Picked = Set.add item multi.Picked
-      }
+    | ConsoleKey.Spacebar, Some item -> { multi with Picked = Set.add item multi.Picked }
     | ConsoleKey.A, Some _ when Set.count multi.Picked = List.length items -> { multi with Picked = Set.empty }
     | ConsoleKey.A, Some _ -> { multi with Picked = Set.ofList items }
     | key, _ -> { multi with Select = Select.Key rows key multi.Select }
