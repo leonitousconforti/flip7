@@ -23,11 +23,13 @@ let private typed (key: Mvu.Key) : char option =
 // A table to seat and play a game at
 module private PlayTable =
 
-    // Who can sit in a seat: a person sits under the name typed for the seat
+    // Who can sit in a seat: a person here, or a guest invited to play at
+    // another device, sits under the name typed for the seat
     [<RequireQualifiedAccess>]
     type Sitter =
         | Nobody
         | Person
+        | Guest
         | Sage
         | Bot of name: string
 
@@ -40,6 +42,7 @@ module private PlayTable =
     let sitters =
         Sitter.Nobody
         :: Sitter.Person
+        :: Sitter.Guest
         :: Sitter.Sage
         :: (Play.Bots |> List.map (fst >> Sitter.Bot))
 
@@ -65,6 +68,7 @@ module private PlayTable =
             match sitter with
             | Sitter.Nobody -> None
             | Sitter.Person -> Some(Play.Seat.Person name)
+            | Sitter.Guest -> Some(Play.Seat.Guest name)
             | Sitter.Sage -> Some Play.Seat.Sage
             | Sitter.Bot bot -> Some(Play.Seat.Bot bot)
         )
@@ -78,7 +82,11 @@ module private PlayTable =
         // while they sit at another seat
         let cycle (step: int) =
             let elsewhere =
-                table.Sitters |> List.removeAt seat |> Set.ofList |> Set.remove Sitter.Person
+                table.Sitters
+                |> List.removeAt seat
+                |> Set.ofList
+                |> Set.remove Sitter.Person
+                |> Set.remove Sitter.Guest
 
             let rec next (index: int) =
                 let index = (index + step + sitters.Length) % sitters.Length
@@ -99,16 +107,28 @@ module private PlayTable =
         | ConsoleKey.DownArrow, _ -> { table with Seat = min (playerSlots - 1) (seat + 1) }
         | ConsoleKey.LeftArrow, _ -> cycle -1
         | ConsoleKey.RightArrow, _ -> cycle 1
-        | ConsoleKey.Backspace, _ when sitter = Sitter.Person -> {
+        | ConsoleKey.Backspace, _ when sitter = Sitter.Person || sitter = Sitter.Guest -> {
             table with
                 Names = table.Names |> List.updateAt seat (dropLast name)
           }
-        // Typing at an empty seat seats a person there
-        | _, Some character when (sitter = Sitter.Person || sitter = Sitter.Nobody) && name.Length < longestName -> {
-            table with
-                Sitters = table.Sitters |> List.updateAt seat Sitter.Person
-                Names = table.Names |> List.updateAt seat (name + string character)
-          }
+        // Typing at an empty seat seats a person there, and at a guest's seat
+        // names the guest
+        | _, Some character when
+            (sitter = Sitter.Person || sitter = Sitter.Guest || sitter = Sitter.Nobody)
+            && name.Length < longestName
+              ->
+              {
+                  table with
+                      Sitters =
+                          table.Sitters
+                          |> List.updateAt
+                              seat
+                              (if sitter = Sitter.Guest then
+                                   Sitter.Guest
+                               else
+                                   Sitter.Person)
+                      Names = table.Names |> List.updateAt seat (name + string character)
+              }
         | _ -> table
 
     let view (table: Model) : string =
@@ -122,6 +142,12 @@ module private PlayTable =
                 match List.item seat table.Sitters with
                 | Sitter.Nobody -> yield! [ $"{label}nobody"; ""; "" ]
                 | Sitter.Person -> yield! [ $"{label}{name}{typing}"; $"{indent}a person, asked at each turn"; "" ]
+                | Sitter.Guest ->
+                    yield! [
+                        $"{label}{name}{typing}"
+                        $"{indent}a guest at another device, invited before the game"
+                        ""
+                    ]
                 | Sitter.Sage -> yield! [ $"{label}Sage"; $"{indent}reads everyone from the games played here"; "" ]
                 | Sitter.Bot bot ->
                     let strategy = Play.Bots |> List.find (fst >> (=) bot) |> snd
@@ -336,6 +362,9 @@ type private Next =
     | Replaying
     | Inferring
     | Playing of seats: Play.Seat list
+    // A seat at a table another device hosts, from the invitation given, or
+    // one pasted in when none is
+    | Joining of invite: string option
     | Simulating of players: (string * Strategy * Targeting) list
     | Deleting
 
@@ -366,6 +395,7 @@ type private Msg =
 
 let private options = [
     Shows Screen.PlayTable, "play a game", "seat people, Sage and bots, then play"
+    Runs(Joining None), "join a game", "take a seat at a table another device hosts"
     Shows Screen.SimulateTable, "simulate a game", "watch bots play the strategies you pick"
     Runs Replaying, "replay a game", "scrub through a game kept here"
     Runs Inferring, "run inference", "read how everyone plays in the games you pick"
@@ -442,12 +472,14 @@ let private view (model: Model) : string =
     | Screen.SimulateTable -> SimulateTable.view model.SimulateTable
 
 /// The menu, where everything starts: play a game at a table seated with
-/// people, Sage and bots, simulate one at a table of bots playing the
-/// strategies picked, replay a game the host keeps, picked from a list of them
-/// with who was seated at each, run inference on some of them, to read how
-/// everyone plays, or delete some. Once whatever the menu led to is quit, the
-/// menu is back, until the menu itself is quit
-let public Run (host: Mvu.Host) : Async<unit> =
+/// people, guests at other devices, Sage and bots, join a table another device
+/// hosts, simulate one at a table of bots playing the strategies picked,
+/// replay a game the host keeps, picked from a list of them with who was
+/// seated at each, run inference on some of them, to read how everyone plays,
+/// or delete some. Once whatever the menu led to is quit, the menu is back,
+/// until the menu itself is quit. Given an invitation, the menu first joins the
+/// table it invites to, as an invitation's link asks
+let public Run (host: Mvu.Host) (invite: string option) : Async<unit> =
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
             Mvu.run host {
@@ -484,6 +516,9 @@ let public Run (host: Mvu.Host) : Async<unit> =
                     | Playing seats ->
                         let! said, _ = Play.Run host seats None None
                         return Ok said
+                    | Joining invite ->
+                        let! said = Play.Join host invite None
+                        return Ok said
                 with error ->
                     return Error error.Message
             }
@@ -493,9 +528,13 @@ let public Run (host: Mvu.Host) : Async<unit> =
             let back = { model with Screen = Screen.Menu; Next = None }
 
             match ran, next with
-            | Ok said, Playing _ -> return! visit { back with Notice = said }
+            | Ok said, Playing _
+            | Ok said, Joining _ -> return! visit { back with Notice = said }
             | Ok _, _ -> return! visit back
             | Error problem, _ -> return! visit { back with Notice = [ problem ] }
     }
 
-    visit (init ())
+    visit {
+        init () with
+            Next = invite |> Option.map (Some >> Joining)
+    }

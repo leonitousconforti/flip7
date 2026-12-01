@@ -17,6 +17,18 @@ type public Key = {
     Modifiers: ConsoleModifiers
 }
 
+/// A connection to an app at the same table on another device, which delivers
+/// each message whole and in the order sent
+type public Peer = {
+    /// Sends a message, which is dropped once the connection has closed
+    Send: string -> unit
+    /// The next message, or None once the connection has closed. Each await
+    /// takes the next message, so only one reader should await it
+    Receive: Async<string option>
+    /// Closes the connection
+    Close: unit -> unit
+}
+
 /// The screen a host draws on and the keys it reads
 type public HostDisplay = {
     /// Draws a frame: up to 24 lines of ANSI styled text, 80 columns each
@@ -41,14 +53,41 @@ type public HostPersistence = {
     Delete: string -> Async<unit>
 }
 
+/// How a host connects to apps on other devices to play at one table. A
+/// connection is made by hand: one app's offer is carried to the other, whose
+/// answer is carried back
+type public HostMultiplayer = {
+    /// Starts a connection for an app on another device to join: the offer to
+    /// carry to it, and what connects once given that app's answer, failing if
+    /// the connection cannot be made
+    Offer: Async<string * (string -> Async<Peer>)>
+    /// Joins the connection an app on another device offered: the answer to
+    /// carry back to it, and the connection once that app takes the answer
+    Answer: string -> Async<string * Async<Peer>>
+    /// Where the web app is served, which invitations link to
+    Address: string
+}
+
+/// The clipboard a host puts text on
+type public HostClipboard = {
+    /// Puts text on the clipboard, saying whether it certainly did: a terminal
+    /// is asked to, and never says whether it has
+    Copy: string -> Async<bool>
+}
+
 /// Where a program runs, with each thing it can do there grouped as a record of
-/// its own: the screen it draws on and the keys it reads, and where it keeps
-/// the games played
+/// its own: the screen it draws on and the keys it reads, where it keeps the
+/// games played, how it connects to apps on other devices to play at one table,
+/// and the clipboard it puts text on
 type public Host = {
     /// The screen it draws on and the keys it reads
     Display: HostDisplay
     /// Where it keeps the games played
     Persistence: HostPersistence
+    /// How it connects to apps on other devices to play at one table
+    Multiplayer: HostMultiplayer
+    /// The clipboard it puts text on
+    Clipboard: HostClipboard
 } with
 
     /// How a game's name writes when it started, to the second, so that games
