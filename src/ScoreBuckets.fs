@@ -96,8 +96,5 @@ type public ScoreBuckets = {
     interface System.IComparable with
         member self.CompareTo(obj: obj) : int =
             match obj with
-            | :? ScoreBuckets as other ->
-                let selfTotal = ScoreBuckets.Total self
-                let otherTotal = ScoreBuckets.Total other
-                selfTotal.CompareTo otherTotal
+            | :? ScoreBuckets as other -> compare (ScoreBuckets.Total self) (ScoreBuckets.Total other)
             | _ -> invalidArg (nameof obj) "Cannot compare with non-ScoreBuckets type"

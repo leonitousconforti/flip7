@@ -10,31 +10,7 @@ module public Deck =
     /// <summary>
     /// The empty deck.
     /// </summary>
-    let public Empty: Deck =
-        Map.ofList [
-            ValueCard Card.Zero, 0u
-            ValueCard Card.One, 0u
-            ValueCard Card.Two, 0u
-            ValueCard Card.Three, 0u
-            ValueCard Card.Four, 0u
-            ValueCard Card.Five, 0u
-            ValueCard Card.Six, 0u
-            ValueCard Card.Seven, 0u
-            ValueCard Card.Eight, 0u
-            ValueCard Card.Nine, 0u
-            ValueCard Card.Ten, 0u
-            ValueCard Card.Eleven, 0u
-            ValueCard Card.Twelve, 0u
-            ModifierCard Card.Plus2, 0u
-            ModifierCard Card.Plus4, 0u
-            ModifierCard Card.Plus6, 0u
-            ModifierCard Card.Plus8, 0u
-            ModifierCard Card.Plus10, 0u
-            ModifierCard Card.Double, 0u
-            ActionCard Card.Deal3, 0u
-            ActionCard Card.Freeze, 0u
-            ActionCard Card.SecondChance, 0u
-        ]
+    let public Empty: Deck = Card.All |> List.map (fun card -> card, 0u) |> Map.ofList
 
     /// <summary>
     /// The full deck.
@@ -76,12 +52,6 @@ module public Deck =
             )
             (Empty, Empty)
             Full
-
-    /// <summary>
-    /// A random deck with the corresponding discards.
-    /// </summary>
-    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.RandomWith instead")>]
-    let public Random: Deck * Deck = RandomWith System.Random.Shared
 
     /// <summary>
     /// Parses a deck from the lines Serialize writes: one "Card: Count" line
@@ -224,15 +194,6 @@ module public Deck =
             lastDecks, drawnCard :: lastDrawnCards
 
     /// <summary>
-    /// Draws a card from the deck, returning the new deck, the new discards,
-    /// and the drawn card. If the deck is empty, the discards are shuffled and
-    /// become the new deck, and the discards become empty.
-    /// </summary>
-    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.DrawWith instead")>]
-    let internal Draw (decks: Deck * Deck) (count: uint) : (Deck * Deck) * Card list =
-        DrawWith System.Random.Shared decks count
-
-    /// <summary>
     /// Draws one card from the deck using the given source of randomness,
     /// returning the new deck, the new discards, and the drawn card. If the
     /// deck is empty, the discards are shuffled and become the new deck, and
@@ -243,14 +204,6 @@ module public Deck =
         DrawWith random decks 1u |> fun (decks, cards) -> decks, cards.Head
 
     /// <summary>
-    /// Draws one card from the deck, returning the new deck, the new discards,
-    /// and the drawn card. If the deck is empty, the discards are shuffled and
-    /// become the new deck, and the discards become empty.
-    /// </summary>
-    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.Draw1With instead")>]
-    let public Draw1 (decks: Deck * Deck) = Draw1With System.Random.Shared decks
-
-    /// <summary>
     /// Draws three cards from the deck using the given source of randomness,
     /// returning the new deck, the new discards and the drawn cards. If the
     /// deck is empty, the discards are shuffled and become the new deck, and
@@ -258,14 +211,6 @@ module public Deck =
     /// deck and the discards run out before every card is drawn.
     /// </summary>
     let public Draw3With (random: System.Random) (decks: Deck * Deck) = DrawWith random decks 3u
-
-    /// <summary>
-    /// Draws three cards from the deck, returning the new deck, the new
-    /// discards and the drawn cards. If the deck is empty, the discards are
-    /// shuffled and become the new deck, and the discards become empty.
-    /// </summary>
-    [<System.Obsolete("Hidden shared randomness is a footgun: thread a System.Random from the edge of the program into Deck.Draw3With instead")>]
-    let public Draw3 (decks: Deck * Deck) = Draw3With System.Random.Shared decks
 
     /// <summary>
     /// The probability distribution function of the deck, which maps each card
