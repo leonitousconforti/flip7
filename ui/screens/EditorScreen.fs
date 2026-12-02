@@ -87,7 +87,7 @@ let public RenderEditor (editor: Editor.Model) : string =
             Simulation.probabilityToBust editor.Deck editor.Discards player.Hand false
             * 100.0
 
-        playerRow
+        Players.Row
             probabilityToBust
             (editor.Cursor = Choice2Of2 player.Name)
             (isFinished || Hand.IsBust player.Hand)

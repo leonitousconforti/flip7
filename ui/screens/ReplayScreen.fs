@@ -50,9 +50,9 @@ let public RenderTable (source: string) (snapshot: Persistence.Snapshot) (cursor
             |> centered width
             |> styled [ Ansi.BrightGreen ]
         else
-            string instant.Event |> centered width |> styled (captionStyle instant.Event)
+            eventCaption instant.Event
 
-    replayFrame status caption (playerRows None None instant) snapshot cursor
+    replayFrame status caption (Players.View None None instant) snapshot cursor
 
 let public RenderError (source: string) (snapshot: Persistence.Snapshot) (cursor: int) (error: exn) : string =
     let caption =

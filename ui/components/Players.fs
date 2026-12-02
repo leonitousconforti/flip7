@@ -1,4 +1,3 @@
-[<AutoOpen>]
 module public Players
 
 open Flip7
@@ -26,18 +25,9 @@ let private cardLabel (card: Card) : string =
     | ActionCard Card.SecondChance -> "SC"
     | _ -> card.ToString()
 
-/// Style for an Event.
-let internal captionStyle (event: Event) : string list =
-    match event with
-    | Busted _ -> [ Ansi.BrightRed ]
-    | Flip7Achieved _ -> [ Ansi.BrightMagenta ]
-    | RoundEnded _ -> [ Ansi.BrightYellow ]
-    | Froze _ -> [ Ansi.BrightCyan ]
-    | _ -> []
-
 /// A player's row: three lines, their name and score beside a box for each
 /// card in their hand
-let public playerRow
+let public Row
     (probabilityToBust: float)
     (highlighted: bool)
     (dimmed: bool)
@@ -72,7 +62,7 @@ let public playerRow
     [ top; mid; bot ] |> List.map style
 
 /// The lines of every player's row at an instant, in the order they sit
-let public playerRows (prompting: string option) (aiming: string option) (instant: Instant) : string list =
+let public View (prompting: string option) (aiming: string option) (instant: Instant) : string list =
     let actor = instant.Event.Actor()
 
     instant.Players
@@ -90,5 +80,5 @@ let public playerRows (prompting: string option) (aiming: string option) (instan
         let highlighted = asked || prompting.IsNone && actor = Some player.Name
 
         let dimmed = Hand.IsBust player.Hand
-        playerRow probabilityToBust highlighted dimmed annotation player
+        Row probabilityToBust highlighted dimmed annotation player
     )
