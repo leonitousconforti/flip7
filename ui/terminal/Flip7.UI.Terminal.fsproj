@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="ConsolePersistence.fs" />
     <Compile Include="ConsoleHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

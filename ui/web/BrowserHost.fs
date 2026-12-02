@@ -26,20 +26,12 @@ let private listen =
     )
 
 /// The page: frames are drawn on its canvas, keys are read from it, and games
-/// are kept in IndexedDB, where every tab of the site reads them
+/// are kept in IndexedDB as BrowserPersistence keeps them
 let public host: Mvu.Host = {
     Show = Page.Show
     Listen = listen
-    Games = async {
-        let! json = Page.Games() |> Async.AwaitTask
-        use names = JsonDocument.Parse json
-        return [ for name in names.RootElement.EnumerateArray() -> name.GetString() ]
-    }
-    Read =
-        fun game index file -> async {
-            let! text = Page.Read(game, index, file.Name) |> Async.AwaitTask
-            return Option.ofObj text
-        }
-    Write = fun game index file text -> Page.Write(game, index, file.Name, text) |> Async.AwaitTask
-    Delete = fun game -> Page.Delete game |> Async.AwaitTask
+    Games = BrowserPersistence.Games
+    Read = BrowserPersistence.Read
+    Write = BrowserPersistence.Write
+    Delete = BrowserPersistence.Delete
 }

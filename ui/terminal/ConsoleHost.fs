@@ -1,9 +1,6 @@
 module public ConsoleHost
 
 open System
-open System.IO
-
-open Flip7
 
 // Console.ReadKey cannot be cancelled, so one thread reads every key the
 // process gets, for every host the process opens
@@ -25,10 +22,10 @@ let private listen =
         thread.Start()
     )
 
-/// The terminal, with its games kept on disk under a directory, each in a
-/// directory of its own named for the game: frames are drawn over the last from
-/// the top left corner, with every one of the 24 rows padded to the 80 columns
-/// so nothing of the last frame remains, in a single write
+/// The terminal, with its games kept on disk under a directory as
+/// ConsolePersistence keeps them: frames are drawn over the last from the top
+/// left corner, with every one of the 24 rows padded to the 80 columns so
+/// nothing of the last frame remains, in a single write
 let public at (root: string) : Mvu.Host = {
     Show =
         fun frame ->
@@ -40,28 +37,10 @@ let public at (root: string) : Mvu.Host = {
             |> String.concat "\n"
             |> Console.Write
     Listen = listen
-    Games = async {
-        if Directory.Exists root then
-            return
-                Directory.GetDirectories root
-                |> Array.map Path.GetFileName
-                |> Array.filter (fun name -> not (name.StartsWith '.'))
-                |> Array.sort
-                |> List.ofArray
-        else
-            return []
-    }
-    Read = fun game -> Persistence.ReadFileAsync(Path.Join(root, game))
-    Write = fun game -> Persistence.WriteFileAsync(Path.Join(root, game))
-    Delete =
-        fun game -> async {
-            let directory = Path.Join(root, game)
-
-            if Directory.Exists directory then
-                let deleting = Path.Join(root, $".deleting-{Guid.NewGuid():N}")
-                Directory.Move(directory, deleting)
-                Directory.Delete(deleting, true)
-        }
+    Games = ConsolePersistence.Games root
+    Read = ConsolePersistence.Read root
+    Write = ConsolePersistence.Write root
+    Delete = ConsolePersistence.Delete root
 }
 
 /// The terminal, with its games kept under timelines in the current directory

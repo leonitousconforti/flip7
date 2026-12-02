@@ -10,12 +10,14 @@ deck, discards or a player's, or `None` when it is not kept, and `Write` keeps
 one. `ReadInstant`, `Keep` and `ReadGame` build on them, and `Exists` is gone.
 
 The `Persistence` functions take those readers and writers rather than
-directories. `ReadFileAsync` and `WriteFileAsync` keep the files in a
-directory, as the terminal app does, and `ExistsAsync` says whether an instant
-is kept. An instant's event is written last, so once it can be read the whole
-instant can, and each file is staged and renamed into place, so the `.staging`
-directory is gone. `TimelineStore` takes a reader in place of a directory.
+directories, and `ExistsAsync` says whether an instant is kept. An instant's
+event is written last, so once it can be read the whole instant can.
+`TimelineStore` takes a reader in place of a directory. The library no longer
+reads or writes directories itself.
 
-The web app keeps each file as a record of its own in IndexedDB, under its
-game's name, its instant's index and its name, so `Persistence.Json` is
-removed, and the web app drops the games it kept before.
+Each app keeps its games in a module of its own. The terminal app's
+`ConsolePersistence` keeps them on disk as before, staging each file and
+renaming it into place, so the `.staging` directory is gone. The web app's
+`BrowserPersistence` keeps each file as a record of its own in IndexedDB,
+under its game's name, its instant's index and its name, so
+`Persistence.Json` is removed, and the web app drops the games it kept before.

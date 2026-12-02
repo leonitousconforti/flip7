@@ -43,39 +43,6 @@ module public Persistence =
         List.unfold (fun () -> reader.ReadLine() |> Option.ofObj |> Option.map (fun line -> line, ())) ()
 
     /// <summary>
-    /// Reads a file of the instant at an index of a timeline kept in a
-    /// directory, from {directory}/{index}/{file name}, or None when there is
-    /// none.
-    /// </summary>
-    let public ReadFileAsync (directory: string) (index: int) (file: File) : Async<string option> =
-        // A task rather than an async, whose await of the read would raise the
-        // file's absence wrapped in an AggregateException
-        task {
-            try
-                let! text = IO.File.ReadAllTextAsync(Path.Join(directory, string index, file.Name))
-                return Some text
-            with
-            | :? FileNotFoundException
-            | :? DirectoryNotFoundException -> return None
-        }
-        |> Async.AwaitTask
-
-    /// <summary>
-    /// Writes a file of the instant at an index of a timeline kept in a
-    /// directory, to {directory}/{index}/{file name}, in place of what it held.
-    /// The text is staged beside the file and renamed into place, so a read
-    /// finds all of it or none of it.
-    /// </summary>
-    let public WriteFileAsync (directory: string) (index: int) (file: File) (text: string) : Async<unit> = async {
-        let instant = Directory.CreateDirectory(Path.Join(directory, string index))
-        let path = Path.Join(instant.FullName, file.Name)
-        let staged = path + ".staging"
-
-        do! IO.File.WriteAllTextAsync(staged, text) |> Async.AwaitTask
-        IO.File.Move(staged, path, true)
-    }
-
-    /// <summary>
     /// Writes an instant through write, a file at a time: its deck, its
     /// discards and its players first, and its event once they are written, so
     /// that every file of an instant whose event can be read can be read too.
