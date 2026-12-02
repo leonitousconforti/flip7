@@ -1,24 +1,26 @@
 import { dotnet } from "dotnet";
-import * as storage from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
-// The functions .NET calls, as BrowserDisplay.fs and BrowserPersistence.fs
-// bind them (see BrowserBindings.fs)
-interface Page {
-    show(frame: string): void;
-    nextKey(): Promise<string>;
-    games(): Promise<string>;
-    read(game: string, index: number, file: string): Promise<string | null>;
-    write(game: string, index: number, file: string, text: string): Promise<void>;
-    delete(game: string): Promise<void>;
-}
+import * as storage from "./storage.js";
 
 declare global {
-    var flip7: Page;
+    var flip7: {
+        show(frame: string): void;
+        nextKey(): Promise<string>;
+        games(): Promise<string>;
+        read(game: string, index: number, file: string): Promise<string | null>;
+        write(
+            game: string,
+            index: number,
+            file: string,
+            text: string,
+        ): Promise<void>;
+        delete(game: string): Promise<void>;
+    };
 }
 
 const terminalElement = document.getElementById("terminal")!;
-const {show, nextKey} = createTerminal(terminalElement);
+const { show, nextKey } = createTerminal(terminalElement);
 
 globalThis.flip7 = {
     show,
