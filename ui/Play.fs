@@ -229,16 +229,9 @@ type private Model = {
     AskedAt: Map<int, string>
     // The editing overlay; only ever opened while a prompt is being asked
     Editor: Editor.Model option
-    // The newest instant shown; the screen is always a view of its frame
-    Cursor: int
-    Snapshot: Persistence.Snapshot
-    Frame: Result<Instant, exn> option
-    // The index of the one in-flight frame read: declaring it here is what
-    // requests it, and the cursor never advances past an unread frame
-    Reading: int option
-    // Whether a snapshot refresh is in flight: declaring it here is what
-    // requests one, re-requested by the heartbeat
-    Refreshing: bool
+    // The newest instant shown, which the cursor follows one instant at a
+    // time, never past one unread: the screen is always a view of its frame
+    Scrubber: Scrubber.Model
     // The answer to the current prompt: declaring it here is what sends it
     Resolved: Decision option
     Quit: bool
@@ -248,14 +241,12 @@ type private Msg =
     | Pressed of Mvu.Key
     | Prompted of Prompt
     | Aiming of Aim
-    | Refreshed of Persistence.Snapshot
-    | Loaded of index: int * result: Result<Instant, exn>
+    | Scrubbed of Scrubber.Msg
     | Quitted
     | Tick
 
 type private Effect =
-    | RefreshSnapshot
-    | ReadFrame of index: int
+    | Scrub of Scrubber.Effect
     | Resolve of Decision
 
 let private init: Model = {
@@ -264,11 +255,7 @@ let private init: Model = {
     Choice = None
     AskedAt = Map.empty
     Editor = None
-    Cursor = 0
-    Snapshot = Persistence.Snapshot.Empty
-    Frame = None
-    Reading = None
-    Refreshing = false
+    Scrubber = Scrubber.Empty
     Resolved = None
     Quit = false
 }
@@ -277,9 +264,7 @@ let private init: Model = {
 // above. The index of the frame on screen is the cursor once its read has
 // landed
 let private showing (model: Model) : int option =
-    match model.Reading, model.Frame with
-    | None, Some _ -> Some model.Cursor
-    | _ -> None
+    Scrubber.Settled model.Scrubber |> Option.map (fun _ -> model.Scrubber.Cursor)
 
 // A prompt is asked only once every instant preceding it has been shown
 let private asking (model: Model) : Prompt option =
@@ -295,7 +280,7 @@ let private aiming (model: Model) : Aim option =
 // rotation order if the frame does not cover every candidate
 let private inSeatedOrder (model: Model) (aim: Aim) : Player list =
     let seated =
-        match model.Frame with
+        match model.Scrubber.Frame with
         | Some(Ok instant) ->
             instant.Players
             |> List.choose (fun seat -> aim.Candidates |> List.tryFind (fun c -> c.Name = seat.Name))
@@ -327,7 +312,7 @@ let private parked (model: Model) : string option =
 
 // The game is over once the final instant of a complete timeline has been shown
 let private gameOver (model: Model) : bool =
-    let snapshot = model.Snapshot
+    let snapshot = model.Scrubber.Snapshot
     snapshot.IsComplete
     && snapshot.Count > 0
     && showing model = Some(snapshot.Count - 1)
@@ -336,7 +321,7 @@ let private gameOver (model: Model) : bool =
 // follow the shown frame's order, which the store already emits seated
 let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
     let seating =
-        match model.Frame with
+        match model.Scrubber.Frame with
         | Some(Ok instant) -> Some(instant.Players |> List.map (fun player -> player.Name))
         | _ -> None
 
@@ -351,38 +336,23 @@ let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
 
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
+    // The store meters ingestion to the pace, so following the newest instant
+    // one at a time, once the last has been read, is what unfolds the game at
+    // a watchable speed. No guard against moving past an open prompt is
+    // needed: the engine is suspended at the ask, so no instant past it exists
+    // yet
     | Tick ->
-        let model = { model with Refreshing = true }
+        let scrubber = Scrubber.Refresh model.Scrubber
 
-        // No guard against advancing past an open prompt is needed: the engine
-        // is suspended at the ask, so no instant past it exists yet
-        if model.Reading.IsSome then
-            model
-        elif model.Cursor < model.Snapshot.Count - 1 then
-            // The store meters ingestion to the pace, so chasing the newest
-            // instant is what unfolds the game at watchable speed
+        if scrubber.Reading.IsNone && scrubber.Cursor < scrubber.Snapshot.Count - 1 then
             {
                 model with
-                    Cursor = model.Cursor + 1
-                    Reading = Some(model.Cursor + 1)
+                    Scrubber = Scrubber.Move (scrubber.Cursor + 1) scrubber
             }
         else
-            model
+            { model with Scrubber = scrubber }
 
-    | Refreshed snapshot ->
-        let model' = { model with Snapshot = snapshot; Refreshing = false }
-
-        if snapshot.Count > 0 && model.Frame.IsNone && model.Reading.IsNone then
-            // The first instants arrived: fetch the cursor's frame
-            { model' with Reading = Some model.Cursor }
-        else
-            model'
-
-    | Loaded(index, result) ->
-        if index = model.Cursor then
-            { model with Reading = None; Frame = Some result }
-        else
-            { model with Reading = Some model.Cursor }
+    | Scrubbed msg -> { model with Scrubber = Scrubber.Update msg model.Scrubber }
 
     // A new question has no answer yet. The reset is load-bearing: two prompts
     // in a row answered identically must still each produce a Resolved change
@@ -467,13 +437,7 @@ let private update (msg: Msg) (model: Model) : Model =
         | _ -> model
 
 let private effects (before: Model) (after: Model) : Effect list = [
-    if after.Refreshing && not before.Refreshing then
-        RefreshSnapshot
-
-    if after.Reading <> before.Reading then
-        match after.Reading with
-        | Some index -> ReadFrame index
-        | None -> ()
+    yield! Scrubber.Effects before.Scrubber after.Scrubber |> List.map Scrub
 
     if after.Resolved <> before.Resolved then
         match after.Resolved with
@@ -488,8 +452,8 @@ let private viewKey (model: Model) =
     parked model,
     model.Choice,
     gameOver model,
-    model.Frame,
-    model.Snapshot.RoundOf model.Cursor
+    model.Scrubber.Frame,
+    model.Scrubber.Snapshot.RoundOf model.Scrubber.Cursor
 
 let private promptFooter (prompt: Prompt) : string =
     let bust =
@@ -528,11 +492,13 @@ let private view (game: string) (model: Model) : string =
     | Some editor when editor.Help -> Editor.RenderHelp()
     | Some editor -> Editor.Render editor
     | None ->
-        match model.Frame with
+        let scrubber = model.Scrubber
+
+        match scrubber.Frame with
         | None -> ""
-        | Some(Error error) -> RenderError game model.Snapshot model.Cursor error
+        | Some(Error error) -> RenderError game scrubber.Snapshot scrubber.Cursor error
         | Some(Ok instant) ->
-            let round = model.Snapshot.RoundOf model.Cursor
+            let round = scrubber.Snapshot.RoundOf scrubber.Cursor
             let prompting = parked model
             let aimedAt = aiming model |> Option.map (fun aim -> (chosen model aim).Name)
 
@@ -651,13 +617,7 @@ let public Run
 
     let game = Mvu.Host.NameNow()
 
-    use store =
-        new Persistence.TimelineStore(
-            host.Exists game,
-            host.Read game,
-            ingestDelayMilliseconds = int64 paceMs,
-            emitPlayersInSeatedOrder = true
-        )
+    use store = Scrubber.Open host game (Some paceMs) None
 
     // Instants written so far: the driver advances it, and the decider stamps
     // each prompt with it so the viewer can catch up before asking
@@ -777,18 +737,7 @@ let public Run
         fun effect ->
             match effect with
             | Resolve decision -> replies.Writer.TryWrite decision |> ignore
-            | RefreshSnapshot ->
-                async {
-                    let! snapshot = store.Snapshot
-                    dispatch (Refreshed snapshot)
-                }
-                |> Async.Start
-            | ReadFrame index ->
-                async {
-                    let! result = store.Read index
-                    dispatch (Loaded(index, result))
-                }
-                |> Async.Start
+            | Scrub effect -> Scrubber.Execute store (Scrubbed >> dispatch) effect
 
     let! _, driver =
         Mvu.run host {

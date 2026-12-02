@@ -14,6 +14,7 @@
     <Compile Include="components/Select.fs" />
     <Compile Include="components/MultiSelect.fs" />
     <Compile Include="components/Seats.fs" />
+    <Compile Include="components/Scrubber.fs" />
 
     <Compile Include="shared/Stats.fs" />
 
