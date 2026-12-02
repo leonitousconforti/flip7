@@ -31,6 +31,7 @@
     <Compile Include="shared/Editor.fs" />
 
     <Compile Include="Replay.fs" />
+    <Compile Include="ReplayList.fs" />
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />
