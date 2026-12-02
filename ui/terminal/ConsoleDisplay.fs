@@ -1,5 +1,5 @@
-/// The terminal as a host's screen: the frames drawn on it and the keys
-/// pressed at it
+/// The terminal as a host's screen: the frames drawn on it and the keys pressed
+/// at it
 module public ConsoleDisplay
 
 open System
