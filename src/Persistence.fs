@@ -15,7 +15,7 @@ module public Persistence =
     /// of its players, by their index in turn order.
     /// </summary>
     [<RequireQualifiedAccess>]
-    type public File =
+    type public InstantFile =
         | Event
         | Deck
         | Discards
@@ -27,20 +27,20 @@ module public Persistence =
         /// </summary>
         member public file.Name: string =
             match file with
-            | File.Event -> "event.txt"
-            | File.Deck -> "deck.txt"
-            | File.Discards -> "discards.txt"
-            | File.Player index -> $"player{index}.txt"
+            | InstantFile.Event -> "event.txt"
+            | InstantFile.Deck -> "deck.txt"
+            | InstantFile.Discards -> "discards.txt"
+            | InstantFile.Player index -> $"player{index}.txt"
 
     /// <summary>
     /// Reads a file of an instant: its text, or None when it is not kept.
     /// </summary>
-    type public InstantReader = File -> Async<string option>
+    type public InstantFileReader = InstantFile -> Async<string option>
 
     /// <summary>
     /// Keeps a file of an instant: its text, in place of what it held.
     /// </summary>
-    type public InstantWriter = File -> string -> Async<unit>
+    type public InstantFileWriter = InstantFile -> string -> Async<unit>
 
     // A file's text: each line ended by a line break, as File.WriteAllLines
     // writes them
@@ -57,21 +57,24 @@ module public Persistence =
     /// its lines ended by line breaks. Its event is written once the rest of it
     /// is, so that once the event can be read, all of the instant can.
     /// </summary>
-    let public WriteInstantAsync (writeFile: InstantWriter) (instant: Instant) : Async<Instant> = async {
-        let write (file: File) (lines: string seq) : Async<unit> =
+    let public WriteInstantAsync (writeFile: InstantFileWriter) (instant: Instant) : Async<Instant> = async {
+        let write (file: InstantFile) (lines: string seq) : Async<unit> =
             async.Delay(fun () -> writeFile file (textOf lines))
 
-        let writeEvent = instant.Event |> Event.Serialize |> write File.Event
+        let writeEvent = instant.Event |> Event.Serialize |> write InstantFile.Event
         let! writeDeckTask =
-            instant.Deck |> Deck.Serialize |> write File.Deck |> Async.StartChild
+            instant.Deck |> Deck.Serialize |> write InstantFile.Deck |> Async.StartChild
         let! writeDiscardsTask =
-            instant.Discards |> Deck.Serialize |> write File.Discards |> Async.StartChild
+            instant.Discards
+            |> Deck.Serialize
+            |> write InstantFile.Discards
+            |> Async.StartChild
 
         let! writePlayerTasks =
             instant.Players
             |> List.indexed
             |> List.map (fun (index, player) ->
-                write (File.Player(uint index)) [|
+                write (InstantFile.Player(uint index)) [|
                     string player.Name
                     string player.Strategy
                     string player.Targeting
@@ -98,17 +101,17 @@ module public Persistence =
     /// are those from player 0 up to the first that is not kept, and an event,
     /// deck or discards that is not kept is a FileNotFoundException.
     /// </summary>
-    let public ReadInstantAsync (readFile: InstantReader) : Async<Result<Instant, exn>> = async {
+    let public ReadInstantAsync (readFile: InstantFileReader) : Async<Result<Instant, exn>> = async {
         try
             let read =
-                fun (file: File) -> async {
+                fun (file: InstantFile) -> async {
                     match! readFile file with
                     | Some text -> return linesOf text
                     | None -> return raise (FileNotFoundException($"The instant keeps no {file.Name}", file.Name))
                 }
 
             let rec readPlayers (index: uint) : Async<Player list> = async {
-                match! readFile (File.Player index) with
+                match! readFile (InstantFile.Player index) with
                 | None -> return []
                 | Some text ->
                     let lines = linesOf text
@@ -125,9 +128,9 @@ module public Persistence =
                     return player :: others
             }
 
-            let! readDeckTask = read File.Deck |> Async.StartChild
-            let! readDiscardsTask = read File.Discards |> Async.StartChild
-            let! readEventTask = read File.Event |> Async.StartChild
+            let! readDeckTask = read InstantFile.Deck |> Async.StartChild
+            let! readDiscardsTask = read InstantFile.Discards |> Async.StartChild
+            let! readEventTask = read InstantFile.Event |> Async.StartChild
             let! readPlayerTasks = readPlayers 0u |> Async.StartChild
 
             let! deck = readDeckTask
@@ -151,8 +154,8 @@ module public Persistence =
     /// for a file that is not kept: WriteInstantAsync writes an instant's event
     /// last, so once its event is kept, all of it is.
     /// </summary>
-    let public ExistsAsync (readFile: InstantReader) : Async<bool> = async {
-        let! event = readFile File.Event
+    let public ExistsAsync (readFile: InstantFileReader) : Async<bool> = async {
+        let! event = readFile InstantFile.Event
         return event.IsSome
     }
 
@@ -160,7 +163,11 @@ module public Persistence =
     /// Writes each instant of a timeline through write as it passes through,
     /// the first at startIndex and each after it at the next index.
     /// </summary>
-    let public WriteTimelineLazyFrom (write: int -> InstantWriter) (startIndex: int) (timeline: Timeline) : Timeline =
+    let public WriteTimelineLazyFrom
+        (write: int -> InstantFileWriter)
+        (startIndex: int)
+        (timeline: Timeline)
+        : Timeline =
         AsyncSeq.mapiAsync
             (fun offset instant ->
                 let writeFile = write (startIndex + int offset)
@@ -168,10 +175,10 @@ module public Persistence =
             )
             timeline
 
-    let public WriteTimelineLazy (write: int -> InstantWriter) (timeline: Timeline) : Timeline =
+    let public WriteTimelineLazy (write: int -> InstantFileWriter) (timeline: Timeline) : Timeline =
         WriteTimelineLazyFrom write 0 timeline
 
-    let public WriteTimelineEager (write: int -> InstantWriter) (timeline: Timeline) : Timeline =
+    let public WriteTimelineEager (write: int -> InstantFileWriter) (timeline: Timeline) : Timeline =
         // The cache lives outside the sequence so re-enumeration replays it
         // rather than re-pulling the source and re-writing the files
         let written = timeline |> WriteTimelineLazy write |> AsyncSeq.cache
@@ -186,7 +193,7 @@ module public Persistence =
     /// kept: every instant from 0 up to the first that is not kept. An instant
     /// that cannot be read raises its error.
     /// </summary>
-    let public ReadTimeline (read: int -> InstantReader) : Timeline =
+    let public ReadTimeline (read: int -> InstantFileReader) : Timeline =
         0
         |> AsyncSeq.unfoldAsync (fun index -> async {
             match! ExistsAsync(read index) with
@@ -267,7 +274,7 @@ module public Persistence =
     /// </summary>
     type public TimelineStore
         (
-            readFile: int -> InstantReader,
+            readFile: int -> InstantFileReader,
             ?ingestDelayMilliseconds: int64,
             ?cacheCapacity: int,
             ?emitPlayersInSeatedOrder: bool

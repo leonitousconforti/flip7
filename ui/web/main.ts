@@ -1,15 +1,16 @@
 import { dotnet } from "dotnet";
-import { games, read, write, forget } from "./storage.js";
+import * as storage from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
-// The functions .NET calls, as ui/web-interop/Page.cs declares them
+// The functions .NET calls, as BrowserDisplay.fs and BrowserPersistence.fs
+// bind them (see BrowserBindings.fs)
 interface Page {
     show(frame: string): void;
     nextKey(): Promise<string>;
     games(): Promise<string>;
     read(game: string, index: number, file: string): Promise<string | null>;
     write(game: string, index: number, file: string, text: string): Promise<void>;
-    forget(game: string): Promise<void>;
+    delete(game: string): Promise<void>;
 }
 
 declare global {
@@ -22,10 +23,10 @@ const {show, nextKey} = createTerminal(terminalElement);
 globalThis.flip7 = {
     show,
     nextKey,
-    games,
-    read,
-    write,
-    forget,
+    games: storage.games,
+    read: storage.read,
+    write: storage.write,
+    delete: storage.delete,
 };
 
 // Ask that the games kept survive the browser running short of space

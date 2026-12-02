@@ -15,15 +15,15 @@ open Support
 // instant, under the instant's index and the file. An instant's files are
 // written at once, so they are kept in a concurrent dictionary
 type private Kept() =
-    let files = ConcurrentDictionary<int * Persistence.File, string>()
+    let files = ConcurrentDictionary<int * Persistence.InstantFile, string>()
 
-    member _.Read (index: int) (file: Persistence.File) : Async<string option> = async {
+    member _.Read (index: int) (file: Persistence.InstantFile) : Async<string option> = async {
         match files.TryGetValue((index, file)) with
         | true, text -> return Some text
         | false, _ -> return None
     }
 
-    member _.Write (index: int) (file: Persistence.File) (text: string) : Async<unit> = async {
+    member _.Write (index: int) (file: Persistence.InstantFile) (text: string) : Async<unit> = async {
         files[(index, file)] <- text
     }
 
@@ -31,7 +31,12 @@ type private Kept() =
     // event is written last
     member _.Instants: int list =
         files.Keys
-        |> Seq.choose (fun (index, file) -> if file = Persistence.File.Event then Some index else None)
+        |> Seq.choose (fun (index, file) ->
+            if file = Persistence.InstantFile.Event then
+                Some index
+            else
+                None
+        )
         |> Seq.sort
         |> List.ofSeq
 
@@ -115,7 +120,7 @@ let ``an instant's event is written once the rest of it is`` () =
     // notes when it starts and, a moment later, when it ends
     let log = ConcurrentQueue<string>()
 
-    let write (file: Persistence.File) (_: string) : Async<unit> =
+    let write (file: Persistence.InstantFile) (_: string) : Async<unit> =
         log.Enqueue $"start {file.Name}"
 
         async {
@@ -182,7 +187,8 @@ let ``a continuation appends to a persisted timeline, and a write that crashed i
 
     // A writer writes an instant's event once the rest of it is written, so a
     // crash part way through leaves an instant with no event
-    kept.Write 11 (Persistence.File.Player 0u) "Alice" |> Async.RunSynchronously
+    kept.Write 11 (Persistence.InstantFile.Player 0u) "Alice"
+    |> Async.RunSynchronously
 
     Assert.Equal<int list>([ 0..10 ], kept.Instants)
     Assert.Equal<Instant list>(first @ [ edited ], readBack kept)
@@ -355,16 +361,16 @@ let ``a store over storage that throws asks again whether an instant exists and 
     // and reading the instant after the opening one always throws
     let hasThrown = ref false
 
-    let readFile (index: int) (file: Persistence.File) : Async<string option> = async {
+    let readFile (index: int) (file: Persistence.InstantFile) : Async<string option> = async {
         if
             index = roundEndedAt.Head
-            && file = Persistence.File.Event
+            && file = Persistence.InstantFile.Event
             && not hasThrown.Value
         then
             hasThrown.Value <- true
             failwith "the storage went away"
 
-        if index = 1 && file <> Persistence.File.Event then
+        if index = 1 && file <> Persistence.InstantFile.Event then
             failwith "a torn instant"
 
         return! kept.Read index file

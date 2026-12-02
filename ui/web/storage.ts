@@ -1,11 +1,11 @@
 // A file's key: its game's name, its instant's index in the game, and its own
-// name, as Persistence.File names it
+// name, as Persistence.InstantFile names it
 type FileKey = [game: string, index: number, file: string];
 
 // Earlier versions kept games in shapes of their own, so their games are
 // dropped rather than read
 const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("flip7", 5);
+    const request = indexedDB.open("flip7", 6);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
     request.onupgradeneeded = () => {
@@ -13,17 +13,23 @@ const database = await new Promise<IDBDatabase>((resolve, reject) => {
         for (const store of Array.from(opened.objectStoreNames)) {
             opened.deleteObjectStore(store);
         }
-        opened.createObjectStore("files");
+        opened.createObjectStore("instants");
     };
 });
 
+// Every key of a game sorts between its game's name with the lowest index and
+// with the highest
+function keysOf(game: string): IDBKeyRange {
+    return IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
+}
+
 function transact<T>(
     mode: IDBTransactionMode,
-    act: (files: IDBObjectStore) => IDBRequest<T>,
+    act: (instants: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
     return new Promise((resolve, reject) => {
-        const transaction = database.transaction("files", mode);
-        const request = act(transaction.objectStore("files"));
+        const transaction = database.transaction("instants", mode);
+        const request = act(transaction.objectStore("instants"));
         transaction.oncomplete = () => resolve(request.result);
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error);
@@ -37,8 +43,8 @@ export function games(): Promise<string> {
     return new Promise((resolve, reject) => {
         const names: string[] = [];
         const request = database
-            .transaction("files")
-            .objectStore("files")
+            .transaction("instants")
+            .objectStore("instants")
             .openKeyCursor();
 
         request.onerror = () => reject(request.error);
@@ -56,15 +62,27 @@ export function games(): Promise<string> {
     });
 }
 
-// A file of an instant, or null when it is not kept
+// A file of an instant, or null when it is not kept. A game that is not kept
+// at all is an error, as it is on disk
 export async function read(
     game: string,
     index: number,
     file: string,
 ): Promise<string | null> {
     const key: FileKey = [game, index, file];
-    const text = await transact("readonly", (files) => files.get(key));
-    return text ?? null;
+    const text = await transact("readonly", (instants) => instants.get(key));
+
+    if (text !== undefined) {
+        return text;
+    }
+
+    const kept = await transact("readonly", (instants) => instants.getKey(keysOf(game)));
+
+    if (kept === undefined) {
+        throw new Error(`No game named ${game} is kept`);
+    }
+
+    return null;
 }
 
 // Keeps a file of an instant, in place of what it held
@@ -75,12 +93,13 @@ export async function write(
     text: string,
 ): Promise<void> {
     const key: FileKey = [game, index, file];
-    await transact("readwrite", (files) => files.put(text, key));
+    await transact("readwrite", (instants) => instants.put(text, key));
 }
 
-// Every key of a game sorts between its game's name with the lowest index and
-// with the highest
-export async function forget(game: string): Promise<void> {
-    const keys = IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
-    await transact("readwrite", (files) => files.delete(keys));
+// Deletes every file of a game. A function cannot be declared as delete, a
+// keyword, so it is declared as deleteGame and exported as delete
+async function deleteGame(game: string): Promise<void> {
+    await transact("readwrite", (instants) => instants.delete(keysOf(game)));
 }
+
+export { deleteGame as delete };
