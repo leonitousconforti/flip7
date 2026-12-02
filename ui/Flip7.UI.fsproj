@@ -19,14 +19,14 @@
 
     <Compile Include="shared/Stats.fs" />
 
-    <Compile Include="renderers/Layout.fs" />
-    <Compile Include="renderers/ReplayScreen.fs" />
-    <Compile Include="renderers/PlayScreen.fs" />
-    <Compile Include="renderers/DeleteScreen.fs" />
-    <Compile Include="renderers/InferenceScreen.fs" />
-    <Compile Include="renderers/MenuScreen.fs" />
-    <Compile Include="renderers/ReplayListScreen.fs" />
-    <Compile Include="renderers/SeatingScreen.fs" />
+    <Compile Include="screens/Layout.fs" />
+    <Compile Include="screens/ReplayScreen.fs" />
+    <Compile Include="screens/PlayScreen.fs" />
+    <Compile Include="screens/DeleteScreen.fs" />
+    <Compile Include="screens/InferenceScreen.fs" />
+    <Compile Include="screens/MenuScreen.fs" />
+    <Compile Include="screens/ReplayListScreen.fs" />
+    <Compile Include="screens/SeatingScreen.fs" />
 
     <Compile Include="shared/Editor.fs" />
 
