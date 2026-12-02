@@ -62,10 +62,6 @@ let private spliceOf (edited: Model) : Splice = {
         |> Option.defaultValue (edited.Active @ edited.Finished |> List.map (fun player -> player.Name))
 }
 
-type public EditException(splice: Splice) =
-    inherit Exception()
-    member _.Splice = splice
-
 type public Outcome =
     | Cancelled
     | Editing of Model

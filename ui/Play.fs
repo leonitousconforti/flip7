@@ -44,6 +44,15 @@ type public Seat =
         | Bot name -> name
         | Sage -> sageName
 
+// The names of the people seated, in the order they sit
+let private peopleAt (seats: Seat list) : string list =
+    seats
+    |> List.choose (fun seat ->
+        match seat with
+        | Seat.Person name -> Some name
+        | _ -> None
+    )
+
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's, every person named, with spaces around a name dropped,
 /// since a name is shown padded to its column where they cannot be seen, no two
@@ -61,14 +70,7 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
         )
 
     let names = seats |> List.map _.Name
-
-    let people =
-        seats
-        |> List.choose (fun seat ->
-            match seat with
-            | Seat.Person name -> Some name
-            | _ -> None
-        )
+    let people = peopleAt seats
 
     let folded (name: string) = name.ToUpperInvariant()
     let reserved = sageName :: List.map fst Bots
@@ -231,8 +233,14 @@ let private studyHere (host: Mvu.Host) : Async<Study> = async {
     return! StudyOf(Array.choose id timelines)
 }
 
+// A quit, and an edit with the game it splices in, each unwind the engine from
+// the question it is paused at
 type private QuitException() =
     inherit Exception()
+
+type private EditException(splice: Editor.Splice) =
+    inherit Exception()
+    member _.Splice = splice
 
 type private Prompt = {
     Round: uint
@@ -609,13 +617,7 @@ let public Run
         | Ok seats -> seats
         | Error problem -> raise (ArgumentException problem)
 
-    let humanNames =
-        seats
-        |> List.choose (fun seat ->
-            match seat with
-            | Seat.Person name -> Some name
-            | _ -> None
-        )
+    let humanNames = peopleAt seats
 
     let sageSeated = seats |> List.contains Seat.Sage
 
@@ -705,7 +707,7 @@ let public Run
 
                 match! replies.Reader.ReadAsync().AsTask() |> Async.AwaitTask with
                 | Answered decision -> return decision
-                | Forked splice -> return raise (Editor.EditException splice)
+                | Forked splice -> return raise (EditException splice)
                 | Quitting -> return raise (QuitException())
                 | decision -> return invalidOp $"answered a hit-or-stand ask with {decision}"
             })
@@ -748,7 +750,7 @@ let public Run
                     )
             with
             | :? QuitException -> dispatch Quitted
-            | :? Editor.EditException as edit ->
+            | :? EditException as edit ->
                 let fork = Editor.Fork random decide (List.rev drained) edit.Splice
                 return! drain fork
         }

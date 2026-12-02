@@ -87,6 +87,59 @@ module private Reading =
         | Some(Error failure) -> RenderStudying games (Some failure) 0L
         | Some(Ok read) -> RenderInference games read.Players read.Unread (Select.Index model.Players)
 
+    // Reads each game whole, a few at a time, leaving out those that cannot be
+    // read, and studies them in the order given
+    let infer (host: Mvu.Host) (games: string list) : Async<Read> = async {
+        let! games =
+            Async.Parallel(
+                games
+                |> List.map (fun game -> async {
+                    try
+                        let! instants = host.ReadGame game
+                        return game, instants
+                    with _ ->
+                        return game, []
+                }),
+                maxDegreeOfParallelism = Environment.ProcessorCount
+            )
+
+        let read = games |> Array.filter (fun (_, instants) -> not instants.IsEmpty)
+        let! study = Play.StudyOf read
+
+        // Everyone seated, newest game first, as they sat
+        let seated =
+            read
+            |> Array.rev
+            |> Array.toList
+            |> List.collect (fun (_, instants) -> (List.head instants).Players)
+
+        let declared (name: string) : string list =
+            seated
+            |> List.filter (fun player -> player.Name = name)
+            |> List.map (fun player ->
+                [
+                    if not player.Strategy.IsCustom then
+                        string player.Strategy
+                    if not player.Targeting.IsChoosesExternally then
+                        string player.Targeting
+                ]
+                |> String.concat ", "
+            )
+            |> List.filter (fun declared -> declared <> "")
+            |> List.distinct
+
+        let players =
+            seated
+            |> List.map (fun player -> player.Name)
+            |> List.distinct
+            |> List.map (fun name -> name, Study.ModelOf study name, declared name)
+            |> List.sortByDescending (fun (_, model, _) ->
+                model |> Option.map (fun model -> model.Observations) |> Option.defaultValue -1
+            )
+
+        return { Players = players; Unread = games.Length - read.Length }
+    }
+
     /// Shows what inference makes of everyone seated at some games a host
     /// keeps, given in the order they were played: each game is read whole and
     /// studied as Sage studies the games played before its own, and each
@@ -99,54 +152,8 @@ module private Reading =
             | Study ->
                 async {
                     try
-                        let! games =
-                            Async.Parallel(
-                                games
-                                |> List.map (fun game -> async {
-                                    try
-                                        let! instants = host.ReadGame game
-                                        return game, instants
-                                    with _ ->
-                                        return game, []
-                                }),
-                                maxDegreeOfParallelism = Environment.ProcessorCount
-                            )
-
-                        let read = games |> Array.filter (fun (_, instants) -> not instants.IsEmpty)
-                        let! study = Play.StudyOf read
-
-                        // Everyone seated, newest game first, as they sat
-                        let seated =
-                            read
-                            |> Array.rev
-                            |> Array.toList
-                            |> List.collect (fun (_, instants) -> (List.head instants).Players)
-
-                        let declared (name: string) : string list =
-                            seated
-                            |> List.filter (fun player -> player.Name = name)
-                            |> List.map (fun player ->
-                                [
-                                    if not player.Strategy.IsCustom then
-                                        string player.Strategy
-                                    if not player.Targeting.IsChoosesExternally then
-                                        string player.Targeting
-                                ]
-                                |> String.concat ", "
-                            )
-                            |> List.filter (fun declared -> declared <> "")
-                            |> List.distinct
-
-                        let players =
-                            seated
-                            |> List.map (fun player -> player.Name)
-                            |> List.distinct
-                            |> List.map (fun name -> name, Study.ModelOf study name, declared name)
-                            |> List.sortByDescending (fun (_, model, _) ->
-                                model |> Option.map (fun model -> model.Observations) |> Option.defaultValue -1
-                            )
-
-                        dispatch (Studied(Ok { Players = players; Unread = games.Length - read.Length }))
+                        let! read = infer host games
+                        dispatch (Studied(Ok read))
                     with error ->
                         dispatch (Studied(Error error.Message))
                 }
