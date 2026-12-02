@@ -1,11 +1,7 @@
 module public BrowserHost
 
-open System
 open System.Text.Json
 
-open FSharp.Control
-
-open Flip7
 open Flip7.UI.Web
 
 // Asks the page for every key press, one after another for as long as it is
@@ -30,9 +26,7 @@ let private listen =
     )
 
 /// The page: frames are drawn on its canvas, keys are read from it, and games
-/// are kept in IndexedDB, where every tab of the site reads them. Each instant
-/// is kept as the files Persistence keeps it in on disk, which cross to and
-/// from the page as a JSON object of each file's name to its text
+/// are kept in IndexedDB, where every tab of the site reads them
 let public host: Mvu.Host = {
     Show = Page.Show
     Listen = listen
@@ -41,33 +35,11 @@ let public host: Mvu.Host = {
         use names = JsonDocument.Parse json
         return [ for name in names.RootElement.EnumerateArray() -> name.GetString() ]
     }
-    Exists = fun game index -> Page.Exists(game, index) |> Async.AwaitTask
     Read =
-        fun game index -> async {
-            try
-                let! json = Page.Read(game, index) |> Async.AwaitTask
-                use files = JsonDocument.Parse json
-
-                return
-                    Map [
-                        for file in files.RootElement.EnumerateObject() -> file.Name, file.Value.GetString()
-                    ]
-                    |> Persistence.DeserializeInstant
-                    |> Ok
-            with error ->
-                return Error error
+        fun game index file -> async {
+            let! text = Page.Read(game, index, file.Name) |> Async.AwaitTask
+            return Option.ofObj text
         }
-    Keep =
-        fun game index timeline ->
-            timeline
-            |> AsyncSeq.mapiAsync (fun offset instant -> async {
-                let files = Nodes.JsonObject()
-
-                for KeyValue(file, text) in Persistence.SerializeInstant instant do
-                    files[file] <- text
-
-                do! Page.Keep(game, index + int offset, files.ToJsonString()) |> Async.AwaitTask
-                return instant
-            })
+    Write = fun game index file text -> Page.Write(game, index, file.Name, text) |> Async.AwaitTask
     Delete = fun game -> Page.Delete game |> Async.AwaitTask
 }

@@ -27,23 +27,19 @@ public static partial class Page
     [JSImport("globalThis.flip7.games")]
     public static partial Task<string> Games();
 
-    /// <summary>Whether the instant at an index of a game is kept.</summary>
-    [JSImport("globalThis.flip7.exists")]
-    public static partial Task<bool> Exists(string game, int index);
-
     /// <summary>
-    /// The files of the instant at an index of a game, as a JSON object of each
-    /// file's name to its text.
+    /// A file of the instant at an index of a game, or null when it is not
+    /// kept.
     /// </summary>
     [JSImport("globalThis.flip7.read")]
-    public static partial Task<string> Read(string game, int index);
+    public static partial Task<string?> Read(string game, int index, string file);
 
     /// <summary>
-    /// Keeps the files of the instant at an index of a game, in place of any it
-    /// had, given as a JSON object of each file's name to its text.
+    /// Keeps a file of the instant at an index of a game, in place of what it
+    /// held.
     /// </summary>
-    [JSImport("globalThis.flip7.keep")]
-    public static partial Task Keep(string game, int index, string files);
+    [JSImport("globalThis.flip7.write")]
+    public static partial Task Write(string game, int index, string file, string text);
 
     /// <summary>Forgets a game: every instant of it kept.</summary>
     [JSImport("globalThis.flip7.forget")]

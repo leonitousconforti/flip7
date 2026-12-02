@@ -219,7 +219,7 @@ let private studyHere (host: Mvu.Host) : Async<Study> = async {
             games
             |> List.map (fun game -> async {
                 try
-                    match! host.Read game 0 with
+                    match! host.ReadInstant game 0 with
                     | Ok seated when studies seated ->
                         let! instants = host.ReadGame game
                         return Some(game, instants)

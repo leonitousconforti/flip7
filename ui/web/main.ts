@@ -1,5 +1,5 @@
 import { dotnet } from "dotnet";
-import { games, exists, read, keep, forget } from "./storage.js";
+import { games, read, write, forget } from "./storage.js";
 import { createTerminal } from "./terminal.js";
 
 // The functions .NET calls, as ui/web-interop/Page.cs declares them
@@ -7,9 +7,8 @@ interface Page {
     show(frame: string): void;
     nextKey(): Promise<string>;
     games(): Promise<string>;
-    exists(game: string, index: number): Promise<boolean>;
-    read(game: string, index: number): Promise<string>;
-    keep(game: string, index: number, files: string): Promise<void>;
+    read(game: string, index: number, file: string): Promise<string | null>;
+    write(game: string, index: number, file: string, text: string): Promise<void>;
     forget(game: string): Promise<void>;
 }
 
@@ -24,9 +23,8 @@ globalThis.flip7 = {
     show,
     nextKey,
     games,
-    exists,
     read,
-    keep,
+    write,
     forget,
 };
 

@@ -51,9 +51,8 @@ let public at (root: string) : Mvu.Host = {
         else
             return []
     }
-    Exists = fun game index -> async { return Directory.Exists(Path.Join(root, game, string index)) }
-    Read = fun game index -> Persistence.ReadInstantAsync(Path.Join(root, game, string index))
-    Keep = fun game index timeline -> Persistence.WriteTimelineLazyFrom (Path.Join(root, game)) index timeline
+    Read = fun game -> Persistence.ReadFileAsync(Path.Join(root, game))
+    Write = fun game -> Persistence.WriteFileAsync(Path.Join(root, game))
     Delete =
         fun game -> async {
             let directory = Path.Join(root, game)

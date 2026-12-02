@@ -29,7 +29,7 @@ let private writeAll (writer: Timeline -> Timeline) (instants: Instant list) : u
 
 // Everything a reader finds in the directory, in order
 let private readBack (directory: string) : Instant list =
-    Persistence.ReadTimeline directory |> played
+    Persistence.ReadTimeline(Persistence.ReadFileAsync directory) |> played
 
 // The indices of the instant directories written so far, ascending
 let private instantDirectories (directory: string) : int list =
@@ -94,10 +94,16 @@ let ``an instant written to a directory reads back identically`` () =
         }
 
         let written =
-            Persistence.WriteInstantAsync directory instant |> Async.RunSynchronously
+            Persistence.WriteInstantAsync (Persistence.WriteFileAsync directory 0) instant
+            |> Async.RunSynchronously
 
         Assert.Equal(instant, written)
-        Assert.Equal(Ok instant, Persistence.ReadInstantAsync directory |> Async.RunSynchronously)
+
+        Assert.Equal(
+            Ok instant,
+            Persistence.ReadInstantAsync(Persistence.ReadFileAsync directory 0)
+            |> Async.RunSynchronously
+        )
     )
 
 // ---- timelines ----
@@ -120,7 +126,8 @@ let ``an eager write has every instant on disk before it yields the first, and e
                 yield instant
         }
 
-        let eager = Persistence.WriteTimelineEager directory source
+        let eager =
+            Persistence.WriteTimelineEager (Persistence.WriteFileAsync directory) source
 
         let yielded, onDiskAtEachYield =
             eager
@@ -146,18 +153,21 @@ let ``a continuation appends to a persisted timeline, and a write that crashed i
         // between 1 and 2 by name, so reading it back in order means reading
         // the directories in numeric order
         let first = gameOf 7 |> AsyncSeq.truncate 10 |> played
-        writeAll (Persistence.WriteTimelineLazy directory) first
+        writeAll (Persistence.WriteTimelineLazy(Persistence.WriteFileAsync directory)) first
 
         // An edit fork appends behind the instants already on disk
         let edited = { List.last first with Event = Edited "Alice" }
-        writeAll (Persistence.WriteTimelineLazyFrom directory first.Length) [ edited ]
 
-        // A writer stages each instant in .staging and renames it once it is
-        // whole, so a crash part way through leaves a half-written instant there
-        let staging = Directory.CreateDirectory(Path.Join(directory, ".staging"))
-        File.WriteAllText(Path.Join(staging.FullName, "player5.txt"), "Alice")
+        writeAll (Persistence.WriteTimelineLazyFrom (Persistence.WriteFileAsync directory) first.Length) [ edited ]
 
-        Assert.Equal<int list>([ 0..10 ], instantDirectories directory)
+        // A writer writes an instant's event once the rest of it is written,
+        // so a crash part way through leaves an instant with no event, and a
+        // file crashed part way through is left staged beside its name
+        let crashed = Directory.CreateDirectory(Path.Join(directory, "11"))
+        File.WriteAllText(Path.Join(crashed.FullName, "player0.txt"), "Alice")
+        File.WriteAllText(Path.Join(crashed.FullName, "event.txt.staging"), "Stood")
+
+        Assert.Equal<int list>([ 0..11 ], instantDirectories directory)
         Assert.Equal<Instant list>(first @ [ edited ], readBack directory)
     )
 
@@ -196,13 +206,13 @@ let private awaitSnapshot
 let ``a store over a written game knows every instant, where each round ends, and that the game is over`` () =
     inTempDirectory (fun directory ->
         let game = gameOf 42 |> played
-        writeAll (Persistence.WriteTimelineLazy directory) game
+        writeAll (Persistence.WriteTimelineLazy(Persistence.WriteFileAsync directory)) game
 
         // A cache of two instants is small enough that the reads below miss
         // it, evict from it and hit it in turn
         use store =
             new Persistence.TimelineStore(
-                directory,
+                Persistence.ReadFileAsync directory,
                 ingestDelayMilliseconds = 0L,
                 cacheCapacity = 2,
                 emitPlayersInSeatedOrder = true
@@ -247,12 +257,10 @@ let ``a store over a written game knows every instant, where each round ends, an
             reads |> List.map (store.Read >> answered)
         )
 
-        // The newest instant is at Length - 1, so there is no directory at Length
+        // The newest instant is at Length - 1, so there is no event at Length
         match answered (store.Read game.Length) with
         | Ok instant -> failwith $"read {instant.Event} past the end of the game"
-        | Error error ->
-            Assert.IsType<DirectoryNotFoundException>(error) |> ignore
-            Assert.Contains(Path.Join(directory, string game.Length), error.Message)
+        | Error error -> Assert.Equal("event.txt", Assert.IsType<FileNotFoundException>(error).FileName)
 
         // A read that fails must not take the agent down with it, or every
         // later question would go unanswered
@@ -266,10 +274,11 @@ let ``a store tails a timeline that is still being written`` () =
 
         // As in the terminal app, the store opens before the writer has made
         // the directory, and the writer goes one instant at a time
-        use store = new Persistence.TimelineStore(directory, ingestDelayMilliseconds = 0L)
+        use store =
+            new Persistence.TimelineStore(Persistence.ReadFileAsync directory, ingestDelayMilliseconds = 0L)
 
         let afterEachWrite =
-            Persistence.WriteTimelineLazy directory (AsyncSeq.ofSeq game)
+            Persistence.WriteTimelineLazy (Persistence.WriteFileAsync directory) (AsyncSeq.ofSeq game)
             |> AsyncSeq.mapi (fun index _ ->
                 let snapshot = awaitSnapshot store (fun snapshot -> int64 snapshot.Count > index)
                 snapshot.Count, snapshot.IsComplete
@@ -291,14 +300,18 @@ let ``a store that reads an instant before ingesting it still caches the instant
         // Instant 0 is written last, so the store cannot ingest anything until
         // it has read instant 1 from disk, and ingesting then remembers
         // instant 1 a second time
-        writeAll (Persistence.WriteTimelineLazyFrom directory 1) game.Tail
+        writeAll (Persistence.WriteTimelineLazyFrom (Persistence.WriteFileAsync directory) 1) game.Tail
 
         use store =
-            new Persistence.TimelineStore(directory, ingestDelayMilliseconds = 0L, cacheCapacity = 2)
+            new Persistence.TimelineStore(
+                Persistence.ReadFileAsync directory,
+                ingestDelayMilliseconds = 0L,
+                cacheCapacity = 2
+            )
 
         Assert.Equal(Ok game[1], answered (store.Read 1))
 
-        writeAll (Persistence.WriteTimelineLazyFrom directory 0) [ game.Head ]
+        writeAll (Persistence.WriteTimelineLazyFrom (Persistence.WriteFileAsync directory) 0) [ game.Head ]
         awaitSnapshot store (fun snapshot -> snapshot.Count = game.Length) |> ignore
 
         // With the instants gone from disk, only the cache can answer.
@@ -314,7 +327,7 @@ let ``a store that reads an instant before ingesting it still caches the instant
 
         match answered (store.Read 0) with
         | Ok instant -> failwith $"read {instant.Event} from a cache that should have evicted it"
-        | Error error -> Assert.IsType<DirectoryNotFoundException>(error) |> ignore
+        | Error error -> Assert.IsType<FileNotFoundException>(error) |> ignore
     )
 
 [<Fact>]

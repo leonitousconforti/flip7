@@ -49,7 +49,7 @@ let public Read (host: Mvu.Host) (post: string * Result<string list, string> -> 
         |> List.map (fun game -> async {
             let! seated = async {
                 try
-                    match! host.Read game 0 with
+                    match! host.ReadInstant game 0 with
                     | Ok instant -> return Ok(instant.Players |> List.map _.Name)
                     | Error error -> return Error error.Message
                 with error ->

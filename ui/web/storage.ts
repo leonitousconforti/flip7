@@ -1,5 +1,5 @@
 // A file's key: its game's name, its instant's index in the game, and its own
-// name. Each instant is kept as the files Persistence keeps it in on disk
+// name, as Persistence.File names it
 type FileKey = [game: string, index: number, file: string];
 
 // Earlier versions kept games in shapes of their own, so their games are
@@ -17,31 +17,22 @@ const database = await new Promise<IDBDatabase>((resolve, reject) => {
     };
 });
 
-// The keys that start with a prefix. A key sorts after its prefix, and arrays
-// sort after numbers and strings, so the prefix followed by an empty array
-// sorts after every key that starts with it
-function startingWith(...prefix: (string | number)[]): IDBKeyRange {
-    return IDBKeyRange.bound(prefix, [...prefix, []]);
-}
-
-// Runs act in one transaction, which commits every request act makes or none,
-// and resolves to what act returns once it has committed
 function transact<T>(
     mode: IDBTransactionMode,
-    act: (files: IDBObjectStore) => T,
+    act: (files: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
     return new Promise((resolve, reject) => {
         const transaction = database.transaction("files", mode);
-        const acted = act(transaction.objectStore("files"));
-        transaction.oncomplete = () => resolve(acted);
+        const request = act(transaction.objectStore("files"));
+        transaction.oncomplete = () => resolve(request.result);
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error);
     });
 }
 
-// The names of the games kept, in order, as a JSON array. Keys sort by game
-// first, so the cursor visits a game's first key and skips past the rest of
-// its keys to the next game's
+// The names of the games kept, in order, as a JSON array. Keys sort by game,
+// then index, then file, so the cursor visits a game's first key and skips to
+// the next game's
 export function games(): Promise<string> {
     return new Promise((resolve, reject) => {
         const names: string[] = [];
@@ -57,7 +48,7 @@ export function games(): Promise<string> {
             if (cursor !== null) {
                 const [game] = cursor.key as FileKey;
                 names.push(game);
-                cursor.continue(startingWith(game).upper);
+                cursor.continue([game, Infinity]);
             } else {
                 resolve(JSON.stringify(names));
             }
@@ -65,49 +56,31 @@ export function games(): Promise<string> {
     });
 }
 
-// Whether an instant is kept. Its files are kept in one transaction, so once
-// any of them is, all of them are
-export async function exists(game: string, index: number): Promise<boolean> {
-    const count = await transact("readonly", (files) =>
-        files.count(startingWith(game, index)),
-    );
-    return count.result > 0;
-}
-
-// An instant's files, as a JSON object of each file's name to its text
-export async function read(game: string, index: number): Promise<string> {
-    const instant = startingWith(game, index);
-    const [keys, texts] = await transact(
-        "readonly",
-        (files) => [files.getAllKeys(instant), files.getAll(instant)] as const,
-    );
-    if (keys.result.length === 0) throw new Error(`${game} keeps no instant ${index}`);
-
-    const named = keys.result.map((key, at) => {
-        const [, , file] = key as FileKey;
-        return [file, texts.result[at]];
-    });
-    return JSON.stringify(Object.fromEntries(named));
-}
-
-// Keeps an instant's files, given as a JSON object of each file's name to its
-// text, in place of any it had
-export async function keep(
+// A file of an instant, or null when it is not kept
+export async function read(
     game: string,
     index: number,
-    json: string,
-): Promise<void> {
-    const named: Record<string, string> = JSON.parse(json);
-    await transact("readwrite", (files) => {
-        files.delete(startingWith(game, index));
-        for (const [file, text] of Object.entries(named)) {
-            const key: FileKey = [game, index, file];
-            files.put(text, key);
-        }
-    });
+    file: string,
+): Promise<string | null> {
+    const key: FileKey = [game, index, file];
+    const text = await transact("readonly", (files) => files.get(key));
+    return text ?? null;
 }
 
-// Forgets a game: every file of every instant of it
+// Keeps a file of an instant, in place of what it held
+export async function write(
+    game: string,
+    index: number,
+    file: string,
+    text: string,
+): Promise<void> {
+    const key: FileKey = [game, index, file];
+    await transact("readwrite", (files) => files.put(text, key));
+}
+
+// Every key of a game sorts between its game's name with the lowest index and
+// with the highest
 export async function forget(game: string): Promise<void> {
-    await transact("readwrite", (files) => files.delete(startingWith(game)));
+    const keys = IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
+    await transact("readwrite", (files) => files.delete(keys));
 }
