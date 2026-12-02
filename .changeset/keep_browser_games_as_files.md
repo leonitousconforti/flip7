@@ -9,8 +9,9 @@ instants: `Read` reads a `Persistence.File` of an instant of a game, its event,
 deck, discards or a player's, or `None` when it is not kept, and `Write` keeps
 one. `ReadInstant`, `Keep` and `ReadGame` build on them, and `Exists` is gone.
 
-The `Persistence` functions take those readers and writers rather than
-directories, and `ExistsAsync` says whether an instant is kept. An instant's
+The `Persistence` functions take those readers and writers, a
+`Persistence.Reader` and a `Persistence.Writer` of an instant's files, rather
+than directories, and `ExistsAsync` says whether an instant is kept. An instant's
 event is written last, so once it can be read the whole instant can.
 `TimelineStore` takes a reader in place of a directory. The library no longer
 reads or writes directories itself.

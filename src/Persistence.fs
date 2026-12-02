@@ -32,6 +32,16 @@ module public Persistence =
             | File.Discards -> "discards.txt"
             | File.Player index -> $"player{index}.txt"
 
+    /// <summary>
+    /// Reads a file of an instant: its text, or None when it is not kept.
+    /// </summary>
+    type public Reader = File -> Async<string option>
+
+    /// <summary>
+    /// Keeps a file of an instant: its text, in place of what it held.
+    /// </summary>
+    type public Writer = File -> string -> Async<unit>
+
     // A file's text: each line ended by a line break, as File.WriteAllLines
     // writes them
     let private textOf (lines: string seq) : string =
@@ -47,7 +57,7 @@ module public Persistence =
     /// its lines ended by line breaks. Its event is written once the rest of it
     /// is, so that once the event can be read, all of the instant can.
     /// </summary>
-    let public WriteInstantAsync (writeFile: File -> string -> Async<unit>) (instant: Instant) : Async<Instant> = async {
+    let public WriteInstantAsync (writeFile: Writer) (instant: Instant) : Async<Instant> = async {
         let write (file: File) (lines: string seq) : Async<unit> =
             async.Delay(fun () -> writeFile file (textOf lines))
 
@@ -88,7 +98,7 @@ module public Persistence =
     /// are those from player 0 up to the first that is not kept, and an event,
     /// deck or discards that is not kept is a FileNotFoundException.
     /// </summary>
-    let public ReadInstantAsync (readFile: File -> Async<string option>) : Async<Result<Instant, exn>> = async {
+    let public ReadInstantAsync (readFile: Reader) : Async<Result<Instant, exn>> = async {
         try
             let read =
                 fun (file: File) -> async {
@@ -141,7 +151,7 @@ module public Persistence =
     /// for a file that is not kept: WriteInstantAsync writes an instant's event
     /// last, so once its event is kept, all of it is.
     /// </summary>
-    let public ExistsAsync (readFile: File -> Async<string option>) : Async<bool> = async {
+    let public ExistsAsync (readFile: Reader) : Async<bool> = async {
         let! event = readFile File.Event
         return event.IsSome
     }
@@ -150,11 +160,7 @@ module public Persistence =
     /// Writes each instant of a timeline through write as it passes through,
     /// the first at startIndex and each after it at the next index.
     /// </summary>
-    let public WriteTimelineLazyFrom
-        (write: int -> File -> string -> Async<unit>)
-        (startIndex: int)
-        (timeline: Timeline)
-        : Timeline =
+    let public WriteTimelineLazyFrom (write: int -> Writer) (startIndex: int) (timeline: Timeline) : Timeline =
         AsyncSeq.mapiAsync
             (fun offset instant ->
                 let writeFile = write (startIndex + int offset)
@@ -162,10 +168,10 @@ module public Persistence =
             )
             timeline
 
-    let public WriteTimelineLazy (write: int -> File -> string -> Async<unit>) (timeline: Timeline) : Timeline =
+    let public WriteTimelineLazy (write: int -> Writer) (timeline: Timeline) : Timeline =
         WriteTimelineLazyFrom write 0 timeline
 
-    let public WriteTimelineEager (write: int -> File -> string -> Async<unit>) (timeline: Timeline) : Timeline =
+    let public WriteTimelineEager (write: int -> Writer) (timeline: Timeline) : Timeline =
         // The cache lives outside the sequence so re-enumeration replays it
         // rather than re-pulling the source and re-writing the files
         let written = timeline |> WriteTimelineLazy write |> AsyncSeq.cache
@@ -180,7 +186,7 @@ module public Persistence =
     /// kept: every instant from 0 up to the first that is not kept. An instant
     /// that cannot be read raises its error.
     /// </summary>
-    let public ReadTimeline (read: int -> File -> Async<string option>) : Timeline =
+    let public ReadTimeline (read: int -> Reader) : Timeline =
         0
         |> AsyncSeq.unfoldAsync (fun index -> async {
             match! ExistsAsync(read index) with
@@ -260,12 +266,7 @@ module public Persistence =
     /// the agent.
     /// </summary>
     type public TimelineStore
-        (
-            readFile: int -> File -> Async<string option>,
-            ?ingestDelayMilliseconds: int64,
-            ?cacheCapacity: int,
-            ?emitPlayersInSeatedOrder: bool
-        )
+        (readFile: int -> Reader, ?ingestDelayMilliseconds: int64, ?cacheCapacity: int, ?emitPlayersInSeatedOrder: bool)
         =
         let ingestDelayMilliseconds = defaultArg ingestDelayMilliseconds 100L
         let cacheCapacity = defaultArg cacheCapacity 64

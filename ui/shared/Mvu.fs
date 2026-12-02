@@ -31,10 +31,10 @@ type public Host = {
     Games: Async<string list>
     /// Reads a file of the instant at an index of a game, or None when it is
     /// not kept. A read finds all of what was written last or none of it
-    Read: string -> int -> Persistence.File -> Async<string option>
+    Read: string -> int -> Persistence.Reader
     /// Keeps a file of the instant at an index of a game, in place of what it
     /// held
-    Write: string -> int -> Persistence.File -> string -> Async<unit>
+    Write: string -> int -> Persistence.Writer
     /// Forgets a game: every instant of it kept so far
     Delete: string -> Async<unit>
 } with
