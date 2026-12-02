@@ -11,6 +11,7 @@ let public RenderSeating
     (problem: string option)
     (footer: string)
     : string =
+    // A problem on one line sits where the line saying the table is ready does
     let bottom =
         match problem with
         | Some problem ->
@@ -18,11 +19,11 @@ let public RenderSeating
                 wrapped problem
                 |> List.map (fun line -> styled [ Ansi.BrightYellow ] $" {line}")
             with
-            | [ line ] -> [ ""; line; "" ]
-            | lines -> lines @ [ ""; ""; "" ] |> List.truncate 3
-        | None -> [ ""; hint "ready: [enter] to begin"; "" ]
+            | [ line ] -> [ ""; line ]
+            | lines -> lines
+        | None -> [ ""; hint "ready: [enter] to begin" ]
 
     // The lines of a seat can repeat, so they are shown by where the focus is
     // rather than kept in a select
-    let content = lines |> Select.Lines width contentRows focus |> filled
-    Frame (statusLine left right) (hint caption) content (String.concat "\n" bottom) (keys footer)
+    let content = lines |> Select.Lines width contentRows focus
+    Frame (statusLine left right) (hint caption) content bottom (keys footer)

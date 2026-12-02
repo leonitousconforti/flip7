@@ -25,4 +25,4 @@ let public RenderDeletions
             hint "pick the games to delete for good",
             "[↕] move   [space] pick   [a] all   [enter] delete   [q/esc] quit"
 
-    Frame status caption (filled rows) "\n\n" (keys footer)
+    Frame status caption rows [] (keys footer)

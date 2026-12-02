@@ -26,10 +26,9 @@ let private replayFrame
     (snapshot: Persistence.Snapshot)
     (cursor: int)
     : string =
-    let bottom = $"\n{progressBar snapshot cursor}\n"
     let footer =
         keys "[↔] scrub   [↕] jump rounds   [home/end] start/end   [q/esc] quit"
-    Frame status caption content bottom footer
+    Frame status caption content [ ""; progressBar snapshot cursor ] footer
 
 // The status of a frame whose instant is not on screen: the game and the cursor
 let private cursorStatus (source: string) (snapshot: Persistence.Snapshot) (cursor: int) : string =

@@ -29,4 +29,4 @@ let public RenderGames (games: Select.Model<string>) (seats: Seats.Model) : stri
         else
             "[q/esc] back"
 
-    Frame status caption (filled rows) "\n\n" (keys footer)
+    Frame status caption rows [] (keys footer)

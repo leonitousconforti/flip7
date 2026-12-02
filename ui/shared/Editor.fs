@@ -227,8 +227,6 @@ let public Fork (random: Random) (decide: Strategy.Decider) (history: Instant se
     }
 
 let public RenderHelp () : string =
-    let rule = String.replicate width "─"
-
     let entry (keysText: string) (description: string) =
         sprintf "   %s%s" (keysText.PadRight 18) description
 
@@ -293,14 +291,14 @@ let public Render (editor: Model) : string =
         | _ -> "cdf"
         |> centered (cdf |> Map.keys |> Seq.length)
 
-    let caption = std + pdfTitle + gap + cdfTitle
-    let status =
-        [
-            ec + pdf3[0] + gap + cdf3[0]
-            ev + pdf3[1] + gap + cdf3[1]
-            var + pdf3[2] + gap + cdf3[2]
-        ]
-        |> String.concat "\n"
+    // The deck's stats and distributions take four lines above the players,
+    // which leaves one line below them before the keys
+    let stats = [
+        ec + pdf3[0] + gap + cdf3[0]
+        ev + pdf3[1] + gap + cdf3[1]
+        var + pdf3[2] + gap + cdf3[2]
+        std + pdfTitle + gap + cdfTitle
+    ]
 
     let renderPlayer (isFinished: bool) (player: Player) =
         let probabilityToBust =
@@ -315,12 +313,11 @@ let public Render (editor: Model) : string =
             player
 
     let finishedNames = editor.Finished |> List.map (fun player -> player.Name)
-    let content = [
-        for player in editor.Active @ editor.Finished |> seated editor.Seating do
-            yield renderPlayer (finishedNames |> List.contains player.Name) player
-    ]
+    let content =
+        editor.Active @ editor.Finished
+        |> seated editor.Seating
+        |> List.collect (fun player -> renderPlayer (finishedNames |> List.contains player.Name) player)
 
-    let bottom = ""
     let footer =
         match
             editor.Active
@@ -333,4 +330,5 @@ let public Render (editor: Model) : string =
             |> styled [ Ansi.BrightRed ]
         | _ -> keys "[↕↔] cursor  [+/-] deck  [cards] deal  [bksp] undo  [?] help  [enter] resume"
 
-    Frame status caption content bottom footer
+    [ rule ] @ stats @ [ rule ] @ filled contentRows content @ [ rule; ""; footer ]
+    |> String.concat "\n"
