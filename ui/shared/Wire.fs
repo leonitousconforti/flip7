@@ -2,8 +2,9 @@
 /// guests play from other apps, the terminal's or the web's: the codes that
 /// connect them carry each side's session description, compressed, and once
 /// connected the host sends every instant and every question put to a guest,
-/// and the guest sends back its answers. Every message is a JSON object named
-/// by its type
+/// and the guest sends back its answers. A guest who joins, or comes back,
+/// partway through is sent the game so far first. Every message is a JSON
+/// object named by its type
 module public Wire
 
 open System
@@ -57,8 +58,10 @@ type public Reply = { Seat: string; Answer: string }
 type public Message =
     /// Host to guests, before the game: whom the table still waits on to join
     | Seating of waiting: string list
-    /// Host to guests: the game starts, under the name the host keeps it as
-    | Started of game: string
+    /// Host to a guest, once the game starts or once the guest comes back:
+    /// the game, by the name the app that dealt it keeps it as, and how many
+    /// of its instants were kept before then, which are sent next
+    | Started of game: string * kept: int
     /// Host to guests: the instant at an index of the game
     | Kept of index: int * instant: Instant
     /// Host to guests: the table waits on a person's answer, asked once the
@@ -68,6 +71,8 @@ type public Message =
     | Prompted of Prompt
     /// Host to a guest: an aim for its seat
     | Aiming of Aim
+    /// Host to guests: news of the table, such as who dropped or came back
+    | Notice of text: string
     /// Host to guests: the game is over, or the host left it, with what the
     /// host had to say at the end
     | Ended of said: string list
@@ -290,7 +295,7 @@ let public Serialize (message: Message) : string =
 
     match message with
     | Seating waiting -> fields "seating" [ "waiting", texts waiting ]
-    | Started game -> fields "started" [ "game", text game ]
+    | Started(game, kept) -> fields "started" [ "game", text game; "kept", number kept ]
     | Kept(index, kept) -> fields "kept" [ "index", number index; "instant", instant kept ]
     | Asking(at, name) -> fields "asking" [ "at", number at; "name", text name ]
     | Prompted prompt ->
@@ -313,6 +318,7 @@ let public Serialize (message: Message) : string =
             "deck", deck aim.Deck
             "discards", deck aim.Discards
         ]
+    | Notice notice -> fields "notice" [ "text", text notice ]
     | Ended said -> fields "ended" [ "said", texts said ]
     | Answered(at, choice) -> fields "answered" [ "at", number at; "choice", text (string choice) ]
     | Aimed(at, name) -> fields "aimed" [ "at", number at; "name", text name ]
@@ -330,7 +336,7 @@ let public Deserialize (message: string) : Result<Message, string> =
 
         match (field "type").GetString() with
         | "seating" -> Ok(Seating(texts "waiting"))
-        | "started" -> Ok(Started((field "game").GetString()))
+        | "started" -> Ok(Started((field "game").GetString(), (field "kept").GetInt32()))
         | "kept" -> Ok(Kept((field "index").GetInt32(), instantOf (field "instant")))
         | "asking" -> Ok(Asking((field "at").GetInt32(), (field "name").GetString()))
         | "prompted" ->
@@ -362,6 +368,7 @@ let public Deserialize (message: string) : Result<Message, string> =
                         Discards = deckOf (field "discards")
                     }
                 )
+        | "notice" -> Ok(Notice((field "text").GetString()))
         | "ended" -> Ok(Ended(texts "said"))
         | "answered" ->
             match (field "choice").GetString() with
