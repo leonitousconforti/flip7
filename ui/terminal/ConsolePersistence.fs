@@ -22,7 +22,8 @@ let public Games (root: string) : Async<string list> = async {
 }
 
 /// Reads a file of the instant at an index of a game kept under a root, or None
-/// when there is none
+/// when there is none. A game that is not kept under the root is a
+/// DirectoryNotFoundException
 let public Read (root: string) (game: string) (index: int) (file: Persistence.File) : Async<string option> = async {
     try
         let! text =
@@ -30,8 +31,8 @@ let public Read (root: string) (game: string) (index: int) (file: Persistence.Fi
             |> Async.Await
         return Some text
     with
-    | :? FileNotFoundException
-    | :? DirectoryNotFoundException -> return None
+    | :? FileNotFoundException -> return None
+    | :? DirectoryNotFoundException when Directory.Exists(Path.Join(root, game)) -> return None
 }
 
 /// Writes a file of the instant at an index of a game kept under a root, in
