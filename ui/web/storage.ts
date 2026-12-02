@@ -19,14 +19,13 @@ const database = await new Promise<IDBDatabase>((resolve, reject) => {
 
 // Every key of a game sorts between its game's name with the lowest index and
 // with the highest
-function keysOf(game: string): IDBKeyRange {
-    return IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
-}
+const keysOf = (game: string): IDBKeyRange =>
+    IDBKeyRange.bound([game, -Infinity], [game, Infinity]);
 
-function transact<T>(
+const transact = <T>(
     mode: IDBTransactionMode,
     act: (instants: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+): Promise<T> => {
     return new Promise((resolve, reject) => {
         const transaction = database.transaction("instants", mode);
         const request = act(transaction.objectStore("instants"));
@@ -34,12 +33,12 @@ function transact<T>(
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(transaction.error);
     });
-}
+};
 
 // The names of the games kept, in order, as a JSON array. Keys sort by game,
 // then index, then file, so the cursor visits a game's first key and skips to
 // the next game's
-export function games(): Promise<string> {
+const games = (): Promise<string> => {
     return new Promise((resolve, reject) => {
         const names: string[] = [];
         const request = database
@@ -60,15 +59,15 @@ export function games(): Promise<string> {
             }
         };
     });
-}
+};
 
-// A file of an instant, or null when it is not kept. A game that is not kept
-// at all is an error, as it is on disk
-export async function read(
+// A file of an instant, or null when it is not kept. A game that is not kept at
+// all is an error, as it is on disk
+const read = async (
     game: string,
     index: number,
     file: string,
-): Promise<string | null> {
+): Promise<string | null> => {
     const key: FileKey = [game, index, file];
     const text = await transact("readonly", (instants) => instants.get(key));
 
@@ -76,30 +75,37 @@ export async function read(
         return text;
     }
 
-    const kept = await transact("readonly", (instants) => instants.getKey(keysOf(game)));
+    const kept = await transact("readonly", (instants) =>
+        instants.getKey(keysOf(game)),
+    );
 
     if (kept === undefined) {
         throw new Error(`No game named ${game} is kept`);
     }
 
     return null;
-}
+};
 
 // Keeps a file of an instant, in place of what it held
-export async function write(
+const write = async (
     game: string,
     index: number,
     file: string,
     text: string,
-): Promise<void> {
+): Promise<void> => {
     const key: FileKey = [game, index, file];
     await transact("readwrite", (instants) => instants.put(text, key));
-}
+};
 
 // Deletes every file of a game. A function cannot be declared as delete, a
 // keyword, so it is declared as deleteGame and exported as delete
-async function deleteGame(game: string): Promise<void> {
+const delete_ = async (game: string): Promise<void> => {
     await transact("readwrite", (instants) => instants.delete(keysOf(game)));
-}
+};
 
-export { deleteGame as delete };
+export {
+    games,
+    read,
+    write,
+    delete_ as delete
+};
