@@ -20,11 +20,11 @@ declare global {
 }
 
 const terminalElement = document.getElementById("terminal")!;
-const { show, nextKey } = createTerminal(terminalElement);
+const terminal = createTerminal(terminalElement);
 
 globalThis.flip7 = {
-    show,
-    nextKey,
+    show: terminal.show,
+    nextKey: terminal.nextKey,
     games: storage.games,
     read: storage.read,
     write: storage.write,
