@@ -180,6 +180,57 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
     return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
 }
 
+// What Sage knows of everyone before a game: every game played here before,
+// read before the game is kept. A timeline is read whole before it is studied,
+// so that one that cannot be read, such as one written by an older version, is
+// skipped rather than studied in part. Simulated games are written under the
+// same root with whatever names and strategies were asked for, and games were
+// played here before each bot kept its name, and either would blend into a
+// bot's study under its name. So a game is studied only if its first instant,
+// read before the rest, seats a Custom strategy and seats every bot it does as
+// a game played here would: every game played here seats a person on a Custom
+// strategy, and a simulated game that declares one stops at the first question
+// it asks of that seat. Reading takes some 50 ms a game on disk, so a long
+// history keeps the screen blank for seconds, and a line says why until the
+// first frame draws over it
+let private studyHere (host: Mvu.Host) : Async<Study> = async {
+    let studies (seated: Instant) : bool =
+        seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
+        && seated.Players
+           |> List.forall (fun player ->
+               Bots
+               |> List.forall (fun (name, strategy) ->
+                   player.Name <> name
+                   || (player.Strategy, player.Targeting) = (strategy, Targeting.ChoosesRandomly)
+               )
+           )
+
+    let! games = host.Games
+
+    match games.Length with
+    | 0 -> ()
+    | 1 -> host.Show "Sage is reading the game played here before..."
+    | count -> host.Show $"Sage is reading the {count} games played here before..."
+
+    let! timelines =
+        Async.Parallel(
+            games
+            |> List.map (fun game -> async {
+                try
+                    match! host.Read game 0 with
+                    | Ok seated when studies seated ->
+                        let! instants = host.ReadGame game
+                        return Some(game, instants)
+                    | _ -> return None
+                with _ ->
+                    return None
+            }),
+            maxDegreeOfParallelism = Environment.ProcessorCount
+        )
+
+    return! StudyOf(Array.choose id timelines)
+}
+
 type private QuitException() =
     inherit Exception()
 
@@ -516,6 +567,33 @@ let private view (game: string) (model: Model) : string =
 
             RenderPlay round instant prompting aimedAt footer
 
+// What Sage made of a person once the game is over. Sage follows the game only
+// through its seat's questions, so it reads everyone by what they did up to the
+// last of them
+let private readOf (sage: Sage) (name: string) : string =
+    let model = sage.ModelOf name
+
+    let aiming =
+        model
+        |> Option.filter (fun model -> model.Aims > 0)
+        |> Option.map (fun model ->
+            let aiming, probability = List.head model.TargetingPosterior
+            $"aiming {aiming} (%.0f{probability * 100.0}%% sure, {model.Aims} aims)"
+        )
+
+    match model |> Option.filter (fun model -> model.Observations > 0), aiming with
+    | Some model, aiming ->
+        let strategy, probability = List.head model.StrategyPosterior
+
+        let read =
+            $"Sage read {name} as {strategy} (%.0f{probability * 100.0}%% sure, {model.Observations} decisions)"
+
+        match aiming with
+        | Some aiming -> $"{read}, {aiming}"
+        | None -> read
+    | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
+    | None, None -> $"Sage never saw {name} decide"
+
 /// Plays a game at a table on a host, returning what to say once the game is
 /// off the screen, since anything shown while the game is on screen is drawn
 /// over, and the seed it dealt, so that each app can say how to deal the game
@@ -559,61 +637,13 @@ let public Run
             | Seat.Bot name -> name, List.find (fst >> (=) name) Bots |> snd, Targeting.ChoosesRandomly
         )
 
-    // What Sage knows of everyone before the game: every game played here
-    // before, read before this game is kept. A timeline is read whole before it
-    // is studied, so that one that cannot be read, such as one written by an
-    // older version, is skipped rather than studied in part. Simulated games
-    // are written under the same root with whatever names and strategies were
-    // asked for, and games were played here before each bot kept its name, and
-    // either would blend into a bot's study under its name. So a game is
-    // studied only if its first instant, read before the rest, seats a Custom
-    // strategy and seats every bot it does as this game would: every game
-    // played here seats a person on a Custom strategy, and a simulated game
-    // that declares one stops at the first question it asks of that seat.
-    // Reading takes some 50 ms a game on disk, so a long history keeps the
-    // screen blank for seconds, and a line says why until the first frame draws
-    // over it
-    let studies (seated: Instant) : bool =
-        seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
-        && seated.Players
-           |> List.forall (fun player ->
-               Bots
-               |> List.forall (fun (name, strategy) ->
-                   player.Name <> name
-                   || (player.Strategy, player.Targeting) = (strategy, Targeting.ChoosesRandomly)
-               )
-           )
-
-    let! study =
+    let! sage = async {
         if sageSeated then
-            async {
-                let! games = host.Games
-
-                match games.Length with
-                | 0 -> ()
-                | 1 -> host.Show "Sage is reading the game played here before..."
-                | count -> host.Show $"Sage is reading the {count} games played here before..."
-
-                let! timelines =
-                    Async.Parallel(
-                        games
-                        |> List.map (fun game -> async {
-                            try
-                                match! host.Read game 0 with
-                                | Ok seated when studies seated ->
-                                    let! instants = host.ReadGame game
-                                    return Some(game, instants)
-                                | _ -> return None
-                            with _ ->
-                                return None
-                        }),
-                        maxDegreeOfParallelism = Environment.ProcessorCount
-                    )
-
-                return! StudyOf(Array.choose id timelines)
-            }
+            let! study = studyHere host
+            return Some(Sage(sageName, study = study))
         else
-            async.Return Study.Nothing
+            return None
+    }
 
     let game = Mvu.Host.NameNow()
 
@@ -629,12 +659,6 @@ let public Run
     // answering a prompt from the runtime loop never re-enters the engine
     // inline
     let replies = Channel.CreateUnbounded<Decision>()
-
-    let sage =
-        if sageSeated then
-            Some(Sage(sageName, study = study))
-        else
-            None
 
     let decider (dispatch: Msg -> unit) : Strategy.Decider =
         Strategy.Decider.Default
@@ -755,36 +779,10 @@ let public Run
 
     do! driver |> Async.AwaitTask
 
-    // Sage follows the game only through its seat's questions, so it reads
-    // everyone by what they did up to the last of them
-    let said = [
+    let said =
         match sage with
-        | None -> ()
-        | Some sage ->
-            for name in humanNames do
-                let model = sage.ModelOf name
-
-                let aiming =
-                    model
-                    |> Option.filter (fun model -> model.Aims > 0)
-                    |> Option.map (fun model ->
-                        let aiming, probability = List.head model.TargetingPosterior
-                        $"aiming {aiming} (%.0f{probability * 100.0}%% sure, {model.Aims} aims)"
-                    )
-
-                match model |> Option.filter (fun model -> model.Observations > 0), aiming with
-                | Some model, aiming ->
-                    let strategy, probability = List.head model.StrategyPosterior
-
-                    let read =
-                        $"Sage read {name} as {strategy} (%.0f{probability * 100.0}%% sure, {model.Observations} decisions)"
-
-                    match aiming with
-                    | Some aiming -> $"{read}, {aiming}"
-                    | None -> read
-                | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
-                | None, None -> $"Sage never saw {name} decide"
-    ]
+        | Some sage -> humanNames |> List.map (readOf sage)
+        | None -> []
 
     return said, seed
 }
