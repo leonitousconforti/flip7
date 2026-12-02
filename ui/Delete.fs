@@ -14,15 +14,11 @@ type private Deletion =
     | Failed of games: string list * problem: string
 
 type private Model = {
-    // The games the host keeps, newest first, with those picked to delete and
-    // the one the picker sits on: None until the listing lands. The picker is
-    // kept by name, so it stays on the same game as the games around it are
-    // deleted
-    Games: MultiSelect.Model<string> option
-    // Whether the listing is in flight: turning this on is what requests it
-    Listing: bool
-    // Who was seated at each game
-    Seats: Seats.Model
+    // The games the host keeps, newest first, with who was seated at each
+    Games: Games.Model
+    // The games picked to delete and the one the picker sits on, kept by name,
+    // so it stays on the same game as the games around it are deleted
+    Picker: MultiSelect.Model<string>
     // How far deleting them has got, while it has a say over the keys
     Deletion: Deletion option
     Quit: bool
@@ -30,56 +26,49 @@ type private Model = {
 
 type private Msg =
     | Pressed of ConsoleKey
-    | Listed of string list
-    | Seated of game: string * seats: Result<string list, string>
+    | Listed of Games.Msg
     | Deleted of deleted: (string * Result<unit, string>) list
     | Tick
 
 type private Effect =
-    | ListGames
-    | ReadSeats of games: string list
+    | Listing of Games.Effect
     | DeleteGames of games: string list
 
 // Nothing in flight and nothing listed; the first heartbeat requests the
 // listing
 let private init: Model = {
-    Games = None
-    Listing = false
-    Seats = Seats.Empty
+    Games = Games.Empty
+    Picker = MultiSelect.Make []
     Deletion = None
     Quit = false
 }
 
 let private pressed (key: ConsoleKey) (model: Model) : Model =
-    match key, model.Games with
-    | ConsoleKey.Q, _
-    | ConsoleKey.Escape, _ -> { model with Quit = true }
+    match key with
+    | ConsoleKey.Q
+    | ConsoleKey.Escape -> { model with Quit = true }
     // With nothing picked, the game the picker sits on is the one asked about
-    | ConsoleKey.Enter, Some games ->
-        match MultiSelect.Picks games with
+    | ConsoleKey.Enter ->
+        match MultiSelect.Picks model.Picker with
         | [] -> model
         | doomed -> { model with Deletion = Some(Asking doomed) }
-    | key, Some games -> {
+    | key -> {
         model with
-            Games = Some(MultiSelect.Key contentRows key games)
+            Picker = MultiSelect.Key contentRows key model.Picker
       }
-    | _, None -> model
 
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
-    | Tick -> { model with Listing = model.Listing || model.Games.IsNone }
+    | Tick -> { model with Games = Games.Refresh model.Games }
 
-    | Listed games ->
-        let games = List.rev games
+    | Listed msg ->
+        let games = Games.Update msg model.Games
 
         {
             model with
-                Games = Some(MultiSelect.Make games)
-                Listing = false
-                Seats = Seats.Want games model.Seats
+                Games = games
+                Picker = MultiSelect.Relist games.Names model.Picker
         }
-
-    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     // The games deleted are forgotten, and a picker on one of them moves to the
     // next game kept after it, or else the last
@@ -97,14 +86,12 @@ let private update (msg: Msg) (model: Model) : Model =
                 | Error problem -> Some(game, problem)
             )
 
+        let games = Games.Forget gone model.Games
+
         {
             model with
-                Games =
-                    model.Games
-                    |> Option.map (fun games ->
-                        let kept = games.Select.Items |> List.filter (gone.Contains >> not)
-                        MultiSelect.Relist kept games
-                    )
+                Games = games
+                Picker = MultiSelect.Relist games.Names model.Picker
                 Deletion =
                     match failed with
                     | [] -> None
@@ -121,14 +108,7 @@ let private update (msg: Msg) (model: Model) : Model =
         | None -> pressed key model
 
 let private effects (before: Model) (after: Model) : Effect list = [
-    if after.Listing && not before.Listing then
-        ListGames
-
-    let listed = after.Games |> Option.map _.Select.Items |> Option.defaultValue []
-
-    match Seats.Asked listed before.Seats after.Seats with
-    | [] -> ()
-    | games -> ReadSeats games
+    yield! Games.Effects before.Games after.Games |> List.map Listing
 
     match after.Deletion with
     | Some(Deleting games) when before.Deletion <> after.Deletion -> DeleteGames games
@@ -149,9 +129,9 @@ let private view (model: Model) : string =
         | Some(Failed(games, problem)) -> Some($"{named games} could not be deleted: {problem}", "[any key] go on")
         | None -> None
 
-    match model.Games with
+    match model.Games.Listed with
     | None -> ""
-    | Some games -> RenderDeletions games model.Seats prompt
+    | Some _ -> RenderDeletions model.Picker model.Games prompt
 
 /// Lists the games a host keeps, newest first, with who was seated at each, to
 /// pick some and delete them for good once told yes: space picks a game, a
@@ -161,13 +141,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
     // The games picked are deleted one after another
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
-        | ListGames ->
-            async {
-                let! games = host.Games
-                dispatch (Listed games)
-            }
-            |> Async.Start
-        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
+        | Listing effect -> Games.Execute host (Listed >> dispatch) effect
         | DeleteGames games ->
             async {
                 let! deleted =

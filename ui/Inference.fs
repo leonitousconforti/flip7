@@ -179,14 +179,11 @@ module private Reading =
 
 // The games the host keeps, to pick some to run inference on
 type private Model = {
-    // The games the host keeps, newest first, with those picked and the one
-    // the picker sits on: None until the listing lands
-    Games: MultiSelect.Model<string> option
-    // Whether the listing is in flight: turning this on is what requests it
-    Listing: bool
-    // Who was seated at each game, carried from one visit to the list to the
-    // next
-    Seats: Seats.Model
+    // The games the host keeps, newest first, with who was seated at each,
+    // carried from one visit to the list to the next
+    Games: Games.Model
+    // The games picked and the one the picker sits on
+    Picker: MultiSelect.Model<string>
     // The stats of each game picked and read whole, or why it could not be
     // read, carried from one visit to the next
     Stats: Map<string, Result<TimelineStats.Stats, string>>
@@ -200,22 +197,19 @@ type private Model = {
 
 type private Msg =
     | Pressed of ConsoleKey
-    | Listed of string list
-    | Seated of game: string * seats: Result<string list, string>
+    | Listed of Games.Msg
     | Counted of game: string * stats: Result<TimelineStats.Stats, string>
     | Tick
 
 type private Effect =
-    | ListGames
-    | ReadSeats of games: string list
+    | Listing of Games.Effect
     | CountStats of games: string list
 
 // Nothing in flight and nothing listed; the first heartbeat requests the
 // listing
 let private init: Model = {
-    Games = None
-    Listing = false
-    Seats = Seats.Empty
+    Games = Games.Empty
+    Picker = MultiSelect.Make []
     Stats = Map.empty
     Counting = Set.empty
     Reading = None
@@ -223,49 +217,43 @@ let private init: Model = {
 }
 
 let private pressed (key: ConsoleKey) (model: Model) : Model =
-    match key, model.Games with
-    | ConsoleKey.Q, _
-    | ConsoleKey.Escape, _ -> { model with Quit = true }
+    match key with
+    | ConsoleKey.Q
+    | ConsoleKey.Escape -> { model with Quit = true }
     // With nothing picked, the game the picker sits on is read alone. Either
     // way the games are read in the order they were played
-    | ConsoleKey.Enter, Some games ->
-        match MultiSelect.Picks games with
+    | ConsoleKey.Enter ->
+        match MultiSelect.Picks model.Picker with
         | [] -> model
         | picked -> { model with Reading = Some(List.rev picked) }
-    | key, Some games -> {
+    | key -> {
         model with
-            Games = Some(MultiSelect.Key contentRows key games)
+            Picker = MultiSelect.Key contentRows key model.Picker
       }
-    | _, None -> model
 
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
-    // Who sat at each game listed is read once, and each game picked is read
-    // whole for its stats once, and read again if its read was in flight when a
-    // visit ended
+    // Each game picked is read whole for its stats once, and read again if its
+    // read was in flight when a visit ended
     | Tick ->
-        let listed = model.Games |> Option.map _.Select.Items |> Option.defaultValue []
-
         let uncounted =
-            model.Games
-            |> Option.map (fun games -> games.Picked)
-            |> Option.defaultValue Set.empty
+            model.Picker.Picked
             |> Set.filter (fun game -> not (model.Stats.ContainsKey game || model.Counting.Contains game))
 
         {
             model with
-                Listing = model.Listing || model.Games.IsNone
-                Seats = Seats.Want listed model.Seats
+                Games = Games.Refresh model.Games
                 Counting = Set.union model.Counting uncounted
         }
 
-    | Listed games -> {
-        model with
-            Games = Some(MultiSelect.Make(List.rev games))
-            Listing = false
-      }
+    | Listed msg ->
+        let games = Games.Update msg model.Games
 
-    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
+        {
+            model with
+                Games = games
+                Picker = MultiSelect.Relist games.Names model.Picker
+        }
 
     | Counted(game, stats) -> {
         model with
@@ -276,29 +264,22 @@ let private update (msg: Msg) (model: Model) : Model =
     | Pressed key -> pressed key model
 
 let private effects (before: Model) (after: Model) : Effect list = [
-    if after.Listing && not before.Listing then
-        ListGames
-
-    let listed = after.Games |> Option.map _.Select.Items |> Option.defaultValue []
-
-    match Seats.Asked listed before.Seats after.Seats with
-    | [] -> ()
-    | games -> ReadSeats games
+    yield! Games.Effects before.Games after.Games |> List.map Listing
 
     // Counted in the order listed, as the seats are read
     let counting = Set.difference after.Counting before.Counting
 
     if not counting.IsEmpty then
-        CountStats(listed |> List.filter counting.Contains)
+        CountStats(after.Games.Names |> List.filter counting.Contains)
 ]
 
 let private view (model: Model) : string =
-    match model.Games with
+    match model.Games.Listed with
     | None -> ""
     | Some games ->
         let found =
-            games.Select.Items
-            |> List.filter games.Picked.Contains
+            games
+            |> List.filter model.Picker.Picked.Contains
             |> List.map (fun game -> Map.tryFind game model.Stats)
 
         let stats =
@@ -321,7 +302,7 @@ let private view (model: Model) : string =
             )
             |> List.length
 
-        RenderPicks games model.Seats stats reading unreadable
+        RenderPicks model.Picker model.Games stats reading unreadable
 
 /// Lists the games a host keeps, newest first, with who was seated at each, to
 /// pick some and read how everyone plays in them: space picks a game, a picks
@@ -335,13 +316,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
     // posted game by game as each read lands
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
-        | ListGames ->
-            async {
-                let! games = host.Games
-                dispatch (Listed games)
-            }
-            |> Async.Start
-        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
+        | Listing effect -> Games.Execute host (Listed >> dispatch) effect
         | CountStats games ->
             Async.Parallel(
                 games
@@ -381,13 +356,14 @@ let public Run (host: Mvu.Host) : Async<unit> =
         | Some games ->
             do! Reading.Run host games
 
-            // Reads still in flight answered the visit that ended, so whatever
-            // they were reading is read again
+            // Another game may have been kept meanwhile, so the games are
+            // listed again, and reads still in flight answered the visit that
+            // ended, so whatever they were reading is read again
             return!
                 visit {
                     model with
                         Reading = None
-                        Seats = Seats.Abandon model.Seats
+                        Games = Games.Abandon model.Games
                         Counting = Set.empty
                 }
     }

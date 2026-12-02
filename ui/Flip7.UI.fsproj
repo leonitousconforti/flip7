@@ -13,7 +13,7 @@
     <Compile Include="components/ProbabilityBar.fs" />
     <Compile Include="components/Select.fs" />
     <Compile Include="components/MultiSelect.fs" />
-    <Compile Include="components/Seats.fs" />
+    <Compile Include="components/Games.fs" />
     <Compile Include="components/Scrubber.fs" />
     <Compile Include="components/Players.fs" />
 

@@ -14,14 +14,14 @@ let private countOf (count: int) (thing: string) : string =
 /// their points, flip7s, busts and decisions to hit or stand. Some picked games
 /// may still be being read, and some may not have been read at all
 let public RenderPicks
-    (games: MultiSelect.Model<string>)
-    (seats: Seats.Model)
+    (picker: MultiSelect.Model<string>)
+    (games: Games.Model)
     ((counted, stats): uint * TimelineStats.Stats)
     (reading: int)
     (unreadable: int)
     : string =
-    let count = List.length games.Select.Items
-    let picked = games.Picked
+    let count = List.length picker.Select.Items
+    let picked = picker.Picked
     let status =
         statusLine "inference: newest first" $"{picked.Count} of {count} picked"
 
@@ -33,7 +33,7 @@ let public RenderPicks
                 "no games are kept yet"
         )
 
-    let rows = games |> MultiSelect.View width 7 (Seats.Row games.Select.Items seats)
+    let rows = picker |> MultiSelect.View width 7 (Games.Row games)
 
     // A player's tally over every round, per game picked, then per game they
     // sat at
