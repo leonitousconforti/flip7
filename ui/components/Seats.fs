@@ -2,6 +2,8 @@ module public Seats
 
 open System
 
+open Flip7
+
 /// Who sat at each game of a list, read off the game's first instant
 type public Model = {
     /// Who sat at each game read, in seating order, or why it could not be
@@ -49,7 +51,7 @@ let public Read (host: Mvu.Host) (post: string * Result<string list, string> -> 
         |> List.map (fun game -> async {
             let! seated = async {
                 try
-                    match! host.ReadInstant game 0 with
+                    match! Persistence.ReadInstantAsync(host.Read game 0) with
                     | Ok instant -> return Ok(instant.Players |> List.map _.Name)
                     | Error error -> return Error error.Message
                 with error ->

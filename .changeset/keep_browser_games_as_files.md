@@ -7,7 +7,8 @@ default: minor
 `Mvu.Host` reads and writes the files an instant is kept in, rather than
 instants: `Read` reads a `Persistence.File` of an instant of a game, its event,
 deck, discards or a player's, or `None` when it is not kept, and `Write` keeps
-one. `ReadInstant`, `Keep` and `ReadGame` build on them, and `Exists` is gone.
+one. `Exists`, `Keep` and `ReadGame` are gone: the apps read and keep games
+through the `Persistence` functions over the host's `Read` and `Write`.
 
 The `Persistence` functions take those readers and writers, a
 `Persistence.InstantReader` and a `Persistence.InstantWriter` of an instant's

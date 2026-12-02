@@ -3,8 +3,6 @@ module public Mvu
 open System
 open System.Threading.Tasks
 
-open FSharp.Control
-
 open Flip7
 
 /// How often the heartbeat fires: the render cadence, and the tempo every
@@ -45,19 +43,6 @@ type public Host = {
 
     /// The name of a game started now
     static member NameNow() : string = DateTime.Now.ToString Host.NameFormat
-
-    /// Reads the instant at an index of a game
-    member host.ReadInstant (game: string) (index: int) : Async<Result<Instant, exn>> =
-        Persistence.ReadInstantAsync(host.Read game index)
-
-    /// Keeps the instants of a game from an index on as they pass through
-    member host.Keep (game: string) (index: int) (timeline: Timeline) : Timeline =
-        Persistence.WriteTimelineLazyFrom (host.Write game) index timeline
-
-    /// Reads every instant of a game kept so far, in order, one after another.
-    /// An instant that cannot be read raises its error
-    member host.ReadGame(game: string) : Async<Instant list> =
-        Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
 
 /// A host's Listen over a pump that reads keys for the life of the process,
 /// since a read of the next key cannot be cancelled: the pump starts once a

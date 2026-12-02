@@ -219,9 +219,9 @@ let private studyHere (host: Mvu.Host) : Async<Study> = async {
             games
             |> List.map (fun game -> async {
                 try
-                    match! host.ReadInstant game 0 with
+                    match! Persistence.ReadInstantAsync(host.Read game 0) with
                     | Ok seated when studies seated ->
-                        let! instants = host.ReadGame game
+                        let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
                         return Some(game, instants)
                     | _ -> return None
                 with _ ->
@@ -743,7 +743,7 @@ let public Run
             try
                 do!
                     timeline
-                    |> host.Keep game written
+                    |> Persistence.WriteTimelineLazyFrom (host.Write game) written
                     |> AsyncSeq.iter (fun instant ->
                         drained <- instant :: drained
                         written <- written + 1

@@ -2,6 +2,8 @@ module public Inference
 
 open System
 
+open FSharp.Control
+
 open Flip7
 
 // The page that reads some games and shows what inference makes of everyone
@@ -95,7 +97,7 @@ module private Reading =
                 games
                 |> List.map (fun game -> async {
                     try
-                        let! instants = host.ReadGame game
+                        let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
                         return game, instants
                     with _ ->
                         return game, []
@@ -346,7 +348,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 |> List.map (fun game -> async {
                     let! stats = async {
                         try
-                            let! instants = host.ReadGame game
+                            let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
                             return Ok(List.fold TimelineStats.Update TimelineStats.Empty instants)
                         with error ->
                             return Error error.Message
