@@ -86,7 +86,7 @@ type public Arguments =
             | Inference _ ->
                 "list the recorded games, with who was seated at each and their stats, to read how everyone plays in any of them"
 
-let parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
+let private parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
     |> List.map (Simulate.Seat >> Result.defaultWith simulate.Raise)
     |> Simulate.Check
@@ -171,5 +171,5 @@ let main args =
         host |> Inference.Run |> withConsole
         0
     | None ->
-        withConsole (Main.Run ConsoleHost.host None None)
+        withConsole (Main.Run ConsoleHost.host)
         0

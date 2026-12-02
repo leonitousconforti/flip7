@@ -55,13 +55,9 @@ type private Model = {
     Stale: bool
     // Whether the listing is in flight: turning this on is what requests it
     Listing: bool
-    // Who was seated at each game whose first instant has been read, in
-    // seating order, or why it could not be read. A game's first instant never
-    // changes, so this carries from one visit to the menu to the next
-    Seats: Map<string, Result<string list, string>>
-    // The games whose first instants are being read: adding one is what
-    // requests its read
-    Seating: Set<string>
+    // Who was seated at each game, carried from one visit to the menu to the
+    // next
+    Seats: Seats.Model
 
     // The table to play at: who sits in each seat, the name typed for each,
     // and the seat the cursor is on
@@ -91,7 +87,6 @@ type private Effect =
     | ListGames
     | ReadSeats of games: string list
 
-let private seats = 5
 let private longestName = 16
 
 let private options = [
@@ -164,13 +159,13 @@ let private init () : Model =
     let drawn =
         Play.Bots
         |> List.sortBy (fun _ -> Random.Shared.Next())
-        |> List.take (seats - 2)
+        |> List.take (playerSlots - 2)
         |> List.map (fst >> Sitter.Bot)
 
     // The table to simulate at starts as the default lineup, with names ready
     // for the seats it leaves empty
     let lineup = Simulate.DefaultLineup
-    let empty = seats - lineup.Length
+    let empty = playerSlots - lineup.Length
 
     {
         Screen = Menu
@@ -179,10 +174,9 @@ let private init () : Model =
         Games = None
         Stale = false
         Listing = false
-        Seats = Map.empty
-        Seating = Set.empty
+        Seats = Seats.Empty
         Sitters = Sitter.Person :: Sitter.Sage :: drawn
-        PlayNames = List.replicate seats ""
+        PlayNames = List.replicate playerSlots ""
         PlaySeat = 0
         Strategies =
             (lineup |> List.map (fun (_, strategy, _) -> Some strategy))
@@ -219,7 +213,7 @@ let private simulatePlayers (model: Model) : (string * Strategy * Targeting) lis
 // The fields of the table to simulate at, in order: what each seat plays, then
 // how it aims if anyone sits there
 let private simulateFields (model: Model) : (int * int) list = [
-    for seat in 0 .. seats - 1 do
+    for seat in 0 .. playerSlots - 1 do
         seat, 0
 
         if (List.item seat model.Strategies).IsSome then
@@ -288,7 +282,7 @@ let private playKey (key: Mvu.Key) (model: Model) : Model =
     match key.Key, typed key with
     | ConsoleKey.Escape, _ -> { model with Screen = Menu }
     | ConsoleKey.UpArrow, _ -> { model with PlaySeat = max 0 (seat - 1) }
-    | ConsoleKey.DownArrow, _ -> { model with PlaySeat = min (seats - 1) (seat + 1) }
+    | ConsoleKey.DownArrow, _ -> { model with PlaySeat = min (playerSlots - 1) (seat + 1) }
     | ConsoleKey.LeftArrow, _ -> cycle -1
     | ConsoleKey.RightArrow, _ -> cycle 1
     | ConsoleKey.Enter, _ ->
@@ -383,7 +377,6 @@ let private update (msg: Msg) (model: Model) : Model =
 
     | Listed games ->
         let games = List.rev games
-        let unread = games |> List.filter (fun game -> not (model.Seats.ContainsKey game))
 
         {
             model with
@@ -394,14 +387,10 @@ let private update (msg: Msg) (model: Model) : Model =
                     |> Some
                 Stale = false
                 Listing = false
-                Seating = Set.union model.Seating (Set.ofList unread)
+                Seats = Seats.Want games model.Seats
         }
 
-    | Seated(game, seats) -> {
-        model with
-            Seats = Map.add game seats model.Seats
-            Seating = Set.remove game model.Seating
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     | Pressed key ->
         match model.Screen with
@@ -414,18 +403,16 @@ let private effects (before: Model) (after: Model) : Effect list = [
     if after.Listing && not before.Listing then
         ListGames
 
-    // Read in the order listed, so the rows on screen fill in first
-    let listed =
-        after.Games |> Option.map (fun games -> games.Items) |> Option.defaultValue []
-    let seating = Set.difference after.Seating before.Seating
+    let listed = after.Games |> Option.map _.Items |> Option.defaultValue []
 
-    if not seating.IsEmpty then
-        ReadSeats(listed |> List.filter seating.Contains)
+    match Seats.Asked listed before.Seats after.Seats with
+    | [] -> ()
+    | games -> ReadSeats games
 ]
 
 let private viewPlayTable (model: Model) : string =
     let lines = [
-        for seat in 0 .. seats - 1 do
+        for seat in 0 .. playerSlots - 1 do
             let name = List.item seat model.PlayNames
             let typing = if seat = model.PlaySeat then "_" else ""
             let label = $"seat {seat + 1}   "
@@ -459,7 +446,7 @@ let private viewSimulateTable (model: Model) : string =
     let current, field = model.SimulateField
 
     let lines = [
-        for seat in 0 .. seats - 1 do
+        for seat in 0 .. playerSlots - 1 do
             let name = List.item seat model.SimulateNames
             let typing = if seat = current then "_" else ""
             let label = $"seat {seat + 1}   "
@@ -508,16 +495,9 @@ let private view (model: Model) : string =
 /// with who was seated at each, run inference on some of them, to read how
 /// everyone plays, or delete some. Once a game, the inference or the deleting
 /// is quit, the menu is back where it led to it, until the menu itself is
-/// quit. The pace and the cache capacity are each game's and replay's
-let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) : Async<unit> =
-    // Who was seated is read off each game's first instant, a few games at a
-    // time, and posted game by game as each read lands
+/// quit
+let public Run (host: Mvu.Host) : Async<unit> =
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
-        let each (games: string list) (read: string -> Async<unit>) =
-            Async.Parallel(games |> List.map read, maxDegreeOfParallelism = Environment.ProcessorCount)
-            |> Async.Ignore
-            |> Async.Start
-
         match effect with
         | ListGames ->
             async {
@@ -525,21 +505,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                 dispatch (Listed games)
             }
             |> Async.Start
-        | ReadSeats games ->
-            each
-                games
-                (fun game -> async {
-                    let! seats = async {
-                        try
-                            match! host.Read game 0 with
-                            | Ok seated -> return Ok(seated.Players |> List.map (fun player -> player.Name))
-                            | Error error -> return Error error.Message
-                        with error ->
-                            return Error error.Message
-                    }
-
-                    dispatch (Seated(game, seats))
-                })
+        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
 
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
@@ -563,7 +529,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                 try
                     match next with
                     | Replaying game ->
-                        do! Replay.Run host game game pace cacheCapacity
+                        do! Replay.Run host game game None None
                         return Ok []
                     | Inferring ->
                         do! Inference.Run host
@@ -572,10 +538,10 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                         do! Delete.Run host
                         return Ok []
                     | Simulating players ->
-                        do! Simulate.Run host players None pace cacheCapacity
+                        do! Simulate.Run host players None None None
                         return Ok []
                     | Playing seats ->
-                        let! said, _ = Play.Run host seats None pace
+                        let! said, _ = Play.Run host seats None None
                         return Ok said
                 with error ->
                     return Error error.Message
@@ -590,7 +556,7 @@ let public Run (host: Mvu.Host) (pace: int option) (cacheCapacity: int option) :
                     Next = None
                     Stale = true
                     Listing = false
-                    Seating = Set.empty
+                    Seats = Seats.Abandon model.Seats
             }
 
             match ran, next with

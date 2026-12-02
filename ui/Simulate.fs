@@ -79,7 +79,7 @@ let public Run
         | Some value -> Random(value)
         | None -> Random()
 
-    let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
+    let game = Mvu.Host.NameNow()
     use cancellation = new Threading.CancellationTokenSource()
     let! producer =
         Timeline.SimulateWith random players

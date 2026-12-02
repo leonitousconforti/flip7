@@ -71,8 +71,6 @@ type public Outcome =
     | Editing of Model
     | Committed of Splice
 
-let private EveryCard: Card list = Deck.Empty |> Map.toList |> List.map fst
-
 let private updateHand (name: string) (edit: Hand -> Hand) (editor: Model) : Model =
     let update =
         List.map (fun (player: Player) ->
@@ -190,13 +188,13 @@ let public Key (key: Mvu.Key) (editor: Model) : Outcome =
         let index = names |> List.findIndex ((=) name)
         Editing { editor with Cursor = Choice2Of2 names[index + 1] }
     | ConsoleModifiers.None, ConsoleKey.LeftArrow, Choice1Of2 card ->
-        let index = EveryCard |> List.findIndex ((=) card)
-        let index' = (index - 1 + EveryCard.Length) % EveryCard.Length
-        Editing { editor with Cursor = Choice1Of2 EveryCard[index'] }
+        let index = Card.All |> List.findIndex ((=) card)
+        let index' = (index - 1 + Card.All.Length) % Card.All.Length
+        Editing { editor with Cursor = Choice1Of2 Card.All[index'] }
     | ConsoleModifiers.None, ConsoleKey.RightArrow, Choice1Of2 card ->
-        let index = EveryCard |> List.findIndex ((=) card)
-        let index' = (index + 1) % EveryCard.Length
-        Editing { editor with Cursor = Choice1Of2 EveryCard[index'] }
+        let index = Card.All |> List.findIndex ((=) card)
+        let index' = (index + 1) % Card.All.Length
+        Editing { editor with Cursor = Choice1Of2 Card.All[index'] }
     | _ -> Editing editor
 
 let public Fork (random: Random) (decide: Strategy.Decider) (history: Instant seq) (splice: Splice) : Timeline =
@@ -229,7 +227,7 @@ let public Fork (random: Random) (decide: Strategy.Decider) (history: Instant se
     }
 
 let public RenderHelp () : string =
-    let rule = String.replicate 80 "─"
+    let rule = String.replicate width "─"
 
     let entry (keysText: string) (description: string) =
         sprintf "   %s%s" (keysText.PadRight 18) description
@@ -239,7 +237,7 @@ let public RenderHelp () : string =
 
     [
         rule
-        "edit help" |> centered 80
+        "edit help" |> centered width
         rule
         styled [ Ansi.Bright ] " cursor"
         entry "↑/↓" "rotate between the distributions and each player"
@@ -261,7 +259,7 @@ let public RenderHelp () : string =
         entry "enter or esc" "apply the edits and return to the game"
         ""
         ""
-        "[any key] back to the editor" |> centered 80 |> styled [ Ansi.Dim; Ansi.Cyan ]
+        keys "[any key] back to the editor"
     ]
     |> String.concat "\n"
 
@@ -275,16 +273,8 @@ let public Render (editor: Model) : string =
     let cdf = editor.Deck |> Deck.cdf
     let gap = String.replicate 4 " "
 
-    let pdf3 =
-        pdf
-        |> Map.toList
-        |> Sparkline.NormalizeDistribution
-        |> Sparkline.View 3 cursorCard
-    let cdf3 =
-        cdf
-        |> Map.toList
-        |> Sparkline.NormalizeDistribution
-        |> Sparkline.View 3 cursorCard
+    let pdf3 = pdf |> Map.toList |> Sparkline.View 3 cursorCard
+    let cdf3 = cdf |> Map.toList |> Sparkline.View 3 cursorCard
 
     let ec = (sprintf "ec:     %s" (Deck.ec editor.Deck |> string)).PadRight 20
     let ev = (sprintf "ev:     %.2f" (Deck.ev editor.Deck)).PadRight 20
@@ -339,11 +329,8 @@ let public Render (editor: Model) : string =
         with
         | busted when not (List.isEmpty busted) ->
             $"""{busted |> String.concat ", "} cannot stay busted while still in the round"""
-            |> centered 80
+            |> centered width
             |> styled [ Ansi.BrightRed ]
-        | _ ->
-            "[↕↔] cursor  [+/-] deck  [cards] deal  [bksp] undo  [?] help  [enter] resume"
-            |> centered 80
-            |> styled [ Ansi.Dim; Ansi.Cyan ]
+        | _ -> keys "[↕↔] cursor  [+/-] deck  [cards] deal  [bksp] undo  [?] help  [enter] resume"
 
     Frame status caption content bottom footer

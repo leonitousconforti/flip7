@@ -21,12 +21,8 @@ type private Model = {
     Games: MultiSelect.Model<string> option
     // Whether the listing is in flight: turning this on is what requests it
     Listing: bool
-    // Who was seated at each game whose first instant has been read, in seating
-    // order, or why it could not be read
-    Seats: Map<string, Result<string list, string>>
-    // The games whose first instants are being read: adding one is what
-    // requests its read
-    Seating: Set<string>
+    // Who was seated at each game
+    Seats: Seats.Model
     // How far deleting them has got, while it has a say over the keys
     Deletion: Deletion option
     Quit: bool
@@ -49,8 +45,7 @@ type private Effect =
 let private init: Model = {
     Games = None
     Listing = false
-    Seats = Map.empty
-    Seating = Set.empty
+    Seats = Seats.Empty
     Deletion = None
     Quit = false
 }
@@ -81,14 +76,10 @@ let private update (msg: Msg) (model: Model) : Model =
             model with
                 Games = Some(MultiSelect.Make games)
                 Listing = false
-                Seating = Set.ofList games
+                Seats = Seats.Want games model.Seats
         }
 
-    | Seated(game, seats) -> {
-        model with
-            Seats = Map.add game seats model.Seats
-            Seating = Set.remove game model.Seating
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     // The games deleted are forgotten, and a picker on one of them moves to the
     // next game kept after it, or else the last
@@ -114,7 +105,6 @@ let private update (msg: Msg) (model: Model) : Model =
                         let kept = games.Select.Items |> List.filter (gone.Contains >> not)
                         MultiSelect.Relist kept games
                     )
-                Seats = gone |> Set.fold (fun seats game -> Map.remove game seats) model.Seats
                 Deletion =
                     match failed with
                     | [] -> None
@@ -134,12 +124,11 @@ let private effects (before: Model) (after: Model) : Effect list = [
     if after.Listing && not before.Listing then
         ListGames
 
-    // Read in the order listed, so the rows on screen fill in first
-    let seating = Set.difference after.Seating before.Seating
+    let listed = after.Games |> Option.map _.Select.Items |> Option.defaultValue []
 
-    if not seating.IsEmpty then
-        let games = after.Games |> Option.map (fun games -> games.Select.Items)
-        ReadSeats(defaultArg games [] |> List.filter seating.Contains)
+    match Seats.Asked listed before.Seats after.Seats with
+    | [] -> ()
+    | games -> ReadSeats games
 
     match after.Deletion with
     | Some(Deleting games) when before.Deletion <> after.Deletion -> DeleteGames games
@@ -169,9 +158,7 @@ let private view (model: Model) : string =
 /// picks them all, and enter asks about those picked, or the game the picker
 /// sits on when none are
 let public Run (host: Mvu.Host) : Async<unit> =
-    // Who was seated is read off each game's first instant, a few games at a
-    // time, and posted game by game as each read lands. The games picked are
-    // deleted one after another
+    // The games picked are deleted one after another
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
         match effect with
         | ListGames ->
@@ -180,25 +167,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 dispatch (Listed games)
             }
             |> Async.Start
-        | ReadSeats games ->
-            Async.Parallel(
-                games
-                |> List.map (fun game -> async {
-                    let! seats = async {
-                        try
-                            match! host.Read game 0 with
-                            | Ok seated -> return Ok(seated.Players |> List.map (fun player -> player.Name))
-                            | Error error -> return Error error.Message
-                        with error ->
-                            return Error error.Message
-                    }
-
-                    dispatch (Seated(game, seats))
-                }),
-                maxDegreeOfParallelism = Environment.ProcessorCount
-            )
-            |> Async.Ignore
-            |> Async.Start
+        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
         | DeleteGames games ->
             async {
                 let! deleted =

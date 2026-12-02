@@ -46,8 +46,6 @@ const { runMain } = await dotnet
         pthreadPoolUnusedSize: 1,
     })
     .withEnvironmentVariable("FLIP7_THREADS", String(threads))
-    // The address's parameters, each name followed by its value
-    .withApplicationArguments(...[...new URLSearchParams(location.search)].flat())
     .create();
 
 await runMain();

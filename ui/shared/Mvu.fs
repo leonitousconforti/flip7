@@ -38,6 +38,13 @@ type public Host = {
     Delete: string -> Async<unit>
 } with
 
+    /// How a game's name writes when it started, to the second, so that games
+    /// in order of their names are in the order they were played
+    static member NameFormat: string = "yyyy-MM-ddTHH-mm-ss"
+
+    /// The name of a game started now
+    static member NameNow() : string = DateTime.Now.ToString Host.NameFormat
+
     /// Reads every instant of a game kept so far, in order, one after another.
     /// An instant that cannot be read raises its error
     member host.ReadGame(game: string) : Async<Instant list> =

@@ -55,18 +55,19 @@ let public playerRow
             tentativeScore
             probabilityToBust
 
-    ((String.replicate 40 " ", padRight 40 preamble, String.replicate 40 " "), player.Hand)
-    ||> List.fold (fun (topRow, midRow, botRow) card ->
-        let c = (cardLabel card).PadRight(2).PadLeft(3)
-        topRow + "┌───┐", midRow + $"│{c}│", botRow + "└───┘"
-    )
-    |> fun (top, mid, bot) ->
-        let styles = if highlighted then [ Ansi.Inverse ] else []
-        styled styles top, styled styles mid, styled styles bot
-    |> fun (top, mid, bot) ->
-        let styles = if dimmed then [ Ansi.Dim; Ansi.Italic ] else []
-        styled styles top, styled styles mid, styled styles bot
-    |> fun (top, mid, bot) -> String.concat "\n" [ top; mid; bot ]
+    let top, mid, bot =
+        ((String.replicate 40 " ", padRight 40 preamble, String.replicate 40 " "), player.Hand)
+        ||> List.fold (fun (top, mid, bot) card ->
+            let label = (cardLabel card).PadRight(2).PadLeft(3)
+            top + "┌───┐", mid + $"│{label}│", bot + "└───┘"
+        )
+
+    let style (row: string) : string =
+        row
+        |> styled (if highlighted then [ Ansi.Inverse ] else [])
+        |> styled (if dimmed then [ Ansi.Dim; Ansi.Italic ] else [])
+
+    [ top; mid; bot ] |> List.map style |> String.concat "\n"
 
 let public playerRows (prompting: string option) (aiming: string option) (instant: Instant) : string list =
     let actor = instant.Event.Actor()
@@ -81,16 +82,9 @@ let public playerRows (prompting: string option) (aiming: string option) (instan
             Simulation.probabilityToBust instant.Deck instant.Discards player.Hand onlyPlayerNotBusted
             * 100.0
 
-        let aimed = aiming = Some player.Name
-        let annotation =
-            if aimed then " (▸)"
-            elif prompting = Some player.Name then " (▸)"
-            else ""
-
-        let highlighted =
-            if aimed then true
-            elif prompting = Some player.Name then true
-            else prompting.IsNone && actor = Some player.Name
+        let asked = aiming = Some player.Name || prompting = Some player.Name
+        let annotation = if asked then " (▸)" else ""
+        let highlighted = asked || prompting.IsNone && actor = Some player.Name
 
         let dimmed = Hand.IsBust player.Hand
         playerRow probabilityToBust highlighted dimmed annotation player

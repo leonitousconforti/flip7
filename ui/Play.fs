@@ -8,8 +8,6 @@ open FSharp.Control
 
 open Flip7
 
-let private width = 80
-let private playerSlots = 5
 let private paceMilliseconds = 400
 let private terminalPrompt = "TerminalPrompt"
 let private sageName = "Sage"
@@ -39,6 +37,13 @@ type public Seat =
     | Sage
     | Bot of name: string
 
+    /// The name the seat plays under
+    member seat.Name: string =
+        match seat with
+        | Person name
+        | Bot name -> name
+        | Sage -> sageName
+
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's, every person named, with spaces around a name dropped,
 /// since a name is shown padded to its column where they cannot be seen, no two
@@ -55,14 +60,7 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
             | seat -> seat
         )
 
-    let names =
-        seats
-        |> List.map (fun seat ->
-            match seat with
-            | Seat.Person name -> name
-            | Seat.Sage -> sageName
-            | Seat.Bot name -> name
-        )
+    let names = seats |> List.map _.Name
 
     let people =
         seats
@@ -151,7 +149,7 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
         match
             DateTime.TryParseExact(
                 game,
-                "yyyy-MM-ddTHH-mm-ss",
+                Mvu.Host.NameFormat,
                 Globalization.CultureInfo.CurrentCulture,
                 Globalization.DateTimeStyles.None
             )
@@ -330,7 +328,6 @@ let private parked (model: Model) : string option =
 // The game is over once the final instant of a complete timeline has been shown
 let private gameOver (model: Model) : bool =
     let snapshot = model.Snapshot
-
     snapshot.IsComplete
     && snapshot.Count > 0
     && showing model = Some(snapshot.Count - 1)
@@ -549,7 +546,7 @@ let private view (game: string) (model: Model) : string =
                     $"game over: {winner.Name} wins with {winner.FirmScore}pts!   [any key]"
                     |> centered width
                     |> styled [ Ansi.BrightGreen ]
-                | _ -> "[q at your turn] quit" |> centered width |> styled [ Ansi.Dim; Ansi.Cyan ]
+                | _ -> keys "[q at your turn] quit"
 
             RenderPlay round instant prompting aimedAt footer
 
@@ -652,7 +649,7 @@ let public Run
         else
             async.Return Study.Nothing
 
-    let game = DateTime.Now.ToString "yyyy-MM-ddTHH-mm-ss"
+    let game = Mvu.Host.NameNow()
 
     use store =
         new Persistence.TimelineStore(

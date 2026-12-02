@@ -175,13 +175,9 @@ type private Model = {
     Games: MultiSelect.Model<string> option
     // Whether the listing is in flight: turning this on is what requests it
     Listing: bool
-    // Who was seated at each game whose first instant has been read, in seating
-    // order, or why it could not be read. A game's first instant never changes,
-    // so this carries from one visit to the list to the next
-    Seats: Map<string, Result<string list, string>>
-    // The games whose first instants are being read: adding one is what
-    // requests its read
-    Seating: Set<string>
+    // Who was seated at each game, carried from one visit to the list to the
+    // next
+    Seats: Seats.Model
     // The stats of each game picked and read whole, or why it could not be
     // read, carried from one visit to the next
     Stats: Map<string, Result<TimelineStats.Stats, string>>
@@ -210,8 +206,7 @@ type private Effect =
 let private init: Model = {
     Games = None
     Listing = false
-    Seats = Map.empty
-    Seating = Set.empty
+    Seats = Seats.Empty
     Stats = Map.empty
     Counting = Set.empty
     Reading = None
@@ -240,11 +235,7 @@ let private update (msg: Msg) (model: Model) : Model =
     // whole for its stats once, and read again if its read was in flight when a
     // visit ended
     | Tick ->
-        let games = model.Games |> Option.map (fun games -> games.Select.Items)
-
-        let unseated =
-            defaultArg games []
-            |> List.filter (fun game -> not (model.Seats.ContainsKey game || model.Seating.Contains game))
+        let listed = model.Games |> Option.map _.Select.Items |> Option.defaultValue []
 
         let uncounted =
             model.Games
@@ -255,7 +246,7 @@ let private update (msg: Msg) (model: Model) : Model =
         {
             model with
                 Listing = model.Listing || model.Games.IsNone
-                Seating = Set.union model.Seating (Set.ofList unseated)
+                Seats = Seats.Want listed model.Seats
                 Counting = Set.union model.Counting uncounted
         }
 
@@ -265,11 +256,7 @@ let private update (msg: Msg) (model: Model) : Model =
             Listing = false
       }
 
-    | Seated(game, seats) -> {
-        model with
-            Seats = Map.add game seats model.Seats
-            Seating = Set.remove game model.Seating
-      }
+    | Seated(game, seated) -> { model with Seats = Seats.Landed game seated model.Seats }
 
     | Counted(game, stats) -> {
         model with
@@ -283,16 +270,13 @@ let private effects (before: Model) (after: Model) : Effect list = [
     if after.Listing && not before.Listing then
         ListGames
 
-    // Read in the order listed, so the rows on screen fill in first
-    let listed =
-        after.Games
-        |> Option.map (fun games -> games.Select.Items)
-        |> Option.defaultValue []
-    let seating = Set.difference after.Seating before.Seating
+    let listed = after.Games |> Option.map _.Select.Items |> Option.defaultValue []
 
-    if not seating.IsEmpty then
-        ReadSeats(listed |> List.filter seating.Contains)
+    match Seats.Asked listed before.Seats after.Seats with
+    | [] -> ()
+    | games -> ReadSeats games
 
+    // Counted in the order listed, as the seats are read
     let counting = Set.difference after.Counting before.Counting
 
     if not counting.IsEmpty then
@@ -338,15 +322,9 @@ let private view (model: Model) : string =
 /// most likely strategies and targetings beside what they were seated
 /// declaring, if anything. Quitting that comes back to the list
 let public Run (host: Mvu.Host) : Async<unit> =
-    // Who was seated is read off each game's first instant, and the stats off
-    // the whole game, a few games at a time, and posted game by game as each
-    // read lands
+    // The stats are read off each whole game, a few games at a time, and
+    // posted game by game as each read lands
     let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
-        let each (games: string list) (read: string -> Async<unit>) =
-            Async.Parallel(games |> List.map read, maxDegreeOfParallelism = Environment.ProcessorCount)
-            |> Async.Ignore
-            |> Async.Start
-
         match effect with
         | ListGames ->
             async {
@@ -354,25 +332,11 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 dispatch (Listed games)
             }
             |> Async.Start
-        | ReadSeats games ->
-            each
-                games
-                (fun game -> async {
-                    let! seats = async {
-                        try
-                            match! host.Read game 0 with
-                            | Ok seated -> return Ok(seated.Players |> List.map (fun player -> player.Name))
-                            | Error error -> return Error error.Message
-                        with error ->
-                            return Error error.Message
-                    }
-
-                    dispatch (Seated(game, seats))
-                })
+        | ReadSeats games -> Seats.Read host (Seated >> dispatch) games
         | CountStats games ->
-            each
+            Async.Parallel(
                 games
-                (fun game -> async {
+                |> List.map (fun game -> async {
                     let! stats = async {
                         try
                             let! instants = host.ReadGame game
@@ -382,7 +346,11 @@ let public Run (host: Mvu.Host) : Async<unit> =
                     }
 
                     dispatch (Counted(game, stats))
-                })
+                }),
+                maxDegreeOfParallelism = Environment.ProcessorCount
+            )
+            |> Async.Ignore
+            |> Async.Start
 
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
@@ -410,7 +378,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 visit {
                     model with
                         Reading = None
-                        Seating = Set.empty
+                        Seats = Seats.Abandon model.Seats
                         Counting = Set.empty
                 }
     }

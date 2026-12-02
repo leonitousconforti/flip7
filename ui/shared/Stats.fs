@@ -94,25 +94,16 @@ let public Update (stats: Stats) (instant: Instant) : Stats =
             }
         else
             stats
-    | Event.Busted(player, _card) -> { stats with Busts = tally stats.Busts round player }
+    | Event.Busted(player, _) -> { stats with Busts = tally stats.Busts round player }
     | Event.Flip7Achieved player -> { stats with Flip7s = tally stats.Flip7s round player }
-    | Event.Drew(player, _card) -> {
-        stats with
-            Decisions = tally stats.Decisions round player
-      }
+    | Event.Drew(player, _)
     | Event.Stood player -> {
         stats with
             Decisions = tally stats.Decisions round player
       }
-    | Event.Froze(player, _target) -> {
-        stats with
-            Targeting = tally stats.Targeting round player
-      }
-    | Event.SecondChancePassed(player, _target) -> {
-        stats with
-            Targeting = tally stats.Targeting round player
-      }
-    | Event.Dealt3(player, _target, _cards, _passed) -> {
+    | Event.Froze(player, _)
+    | Event.SecondChancePassed(player, _)
+    | Event.Dealt3(player, _, _, _) -> {
         stats with
             Targeting = tally stats.Targeting round player
       }

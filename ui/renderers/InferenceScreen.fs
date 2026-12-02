@@ -15,7 +15,7 @@ let private countOf (count: int) (thing: string) : string =
 /// may still be being read, and some may not have been read at all
 let public RenderPicks
     (games: MultiSelect.Model<string>)
-    (seats: Map<string, Result<string list, string>>)
+    (seats: Seats.Model)
     ((counted, stats): uint * TimelineStats.Stats)
     (reading: int)
     (unreadable: int)
@@ -33,9 +33,7 @@ let public RenderPicks
                 "no games are kept yet"
         )
 
-    let rows =
-        games
-        |> MultiSelect.View width 7 (gameRow (nameWidthOf games.Select.Items) seats)
+    let rows = games |> MultiSelect.View width 7 (Seats.Row games.Select.Items seats)
 
     // A player's tally over every round, per game picked, then per game they
     // sat at
