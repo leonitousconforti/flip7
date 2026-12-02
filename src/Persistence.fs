@@ -10,84 +10,91 @@ module public Persistence =
 
     open FSharp.Control
 
-    let public WriteInstantAsync (directory: string) (instant: Instant) : Async<Instant> = async {
-        let path = Directory.CreateDirectory directory
-        let toDirectory = fun file -> Path.Join(path.FullName, file)
-        let write (file: string) (lines: string seq) : Async<unit> =
-            File.WriteAllLinesAsync(toDirectory file, lines) |> Async.AwaitTask
+    // A file's text: each line ended by a line break, as File.WriteAllLines
+    // writes them
+    let private textOf (lines: string seq) : string =
+        lines |> Seq.map (fun line -> line + "\n") |> String.concat String.Empty
 
-        let! writeDeckTask =
-            instant.Deck |> Deck.Serialize |> write "deck.txt" |> Async.StartChild
-        let! writeDiscardsTask =
-            instant.Discards |> Deck.Serialize |> write "discards.txt" |> Async.StartChild
-        let! writeEventTask =
-            instant.Event |> Event.Serialize |> write "event.txt" |> Async.StartChild
+    // The lines of a file's text, as File.ReadAllLines reads them
+    let private linesOf (text: string) : string list =
+        use reader = new StringReader(text)
+        List.unfold (fun () -> reader.ReadLine() |> Option.ofObj |> Option.map (fun line -> line, ())) ()
 
-        let! writePlayerTasks =
-            instant.Players
-            |> List.indexed
-            |> List.map (fun (index, player) ->
-                write $"player{index}.txt" [|
-                    string player.Name
+    /// <summary>
+    /// The files an instant is kept in, by name, with their text: deck.txt,
+    /// discards.txt and event.txt hold the lines the deck's, the discards' and
+    /// the event's own Serialize functions write, and player0.txt, player1.txt
+    /// and so on hold each player in turn order: their name, strategy,
+    /// targeting and firm score, an empty line, and their hand's lines.
+    /// </summary>
+    let public SerializeInstant (instant: Instant) : Map<string, string> =
+        Map [
+            "deck.txt", textOf (Deck.Serialize instant.Deck)
+            "discards.txt", textOf (Deck.Serialize instant.Discards)
+            "event.txt", textOf (Event.Serialize instant.Event)
+            for index, player in List.indexed instant.Players do
+                $"player{index}.txt",
+                textOf [|
+                    player.Name
                     string player.Strategy
                     string player.Targeting
                     string player.FirmScore
                     String.Empty
                     yield! Hand.Serialize player.Hand
                 |]
+        ]
+
+    /// <summary>
+    /// Reads an instant back from the files SerializeInstant makes, by name.
+    /// </summary>
+    let public DeserializeInstant (files: Map<string, string>) : Instant =
+        let lines (file: string) : string list = linesOf files[file]
+
+        let player (lines: string list) : Player = {
+            Name = lines[0]
+            Strategy = Strategy.Parse lines[1]
+            Targeting = Targeting.Parse lines[2]
+            FirmScore = uint lines[3]
+            Hand = lines |> List.skip 5 |> Hand.Deserialize
+        }
+
+        {
+            Event = lines "event.txt" |> Event.Deserialize
+            Players =
+                Seq.initInfinite (fun index -> $"player{index}.txt")
+                |> Seq.takeWhile files.ContainsKey
+                |> Seq.map (lines >> player)
+                |> List.ofSeq
+            Deck = lines "deck.txt" |> Deck.Deserialize
+            Discards = lines "discards.txt" |> Deck.Deserialize
+        }
+
+    let public WriteInstantAsync (directory: string) (instant: Instant) : Async<Instant> = async {
+        let directory = Directory.CreateDirectory directory
+
+        do!
+            SerializeInstant instant
+            |> Seq.map (fun (KeyValue(file, text)) ->
+                File.WriteAllTextAsync(Path.Join(directory.FullName, file), text)
+                |> Async.AwaitTask
             )
             |> Async.Parallel
             |> Async.Ignore
-            |> Async.StartChild
-
-        do! writeDeckTask
-        do! writeDiscardsTask
-        do! writeEventTask
-        do! writePlayerTasks
 
         return instant
     }
 
     let public ReadInstantAsync (directory: string) : Async<Result<Instant, exn>> = async {
         try
-            let toDirectory = fun file -> Path.Join(directory, file)
-            let read = fun file -> File.ReadAllLinesAsync(toDirectory file) |> Async.AwaitTask
-
-            let playerFiles =
-                Directory.GetFiles(directory, "player*.txt")
-                |> Array.sortBy (fun file -> int (Path.GetFileNameWithoutExtension file).[6..])
-
-            let! readDeckTask = read "deck.txt" |> Async.StartChild
-            let! readDiscardsTask = read "discards.txt" |> Async.StartChild
-            let! readEventTask = read "event.txt" |> Async.StartChild
-
-            let! readPlayerTasks =
-                playerFiles
-                |> Array.map (fun file -> async {
-                    let! lines = File.ReadAllLinesAsync file |> Async.AwaitTask
-                    return {
-                        Name = lines[0]
-                        Strategy = lines[1] |> Strategy.Parse
-                        Targeting = lines[2] |> Targeting.Parse
-                        FirmScore = lines[3] |> uint
-                        Hand = lines |> Seq.skip 5 |> Hand.Deserialize
-                    }
+            let! files =
+                Directory.GetFiles(directory, "*.txt")
+                |> Array.map (fun path -> async {
+                    let! text = File.ReadAllTextAsync path |> Async.AwaitTask
+                    return Path.GetFileName path, text
                 })
                 |> Async.Parallel
-                |> Async.StartChild
 
-            let! deck = readDeckTask
-            let! discards = readDiscardsTask
-            let! event = readEventTask
-            let! players = readPlayerTasks
-
-            return
-                Ok {
-                    Event = event |> Event.Deserialize
-                    Players = players |> List.ofArray
-                    Deck = deck |> Deck.Deserialize
-                    Discards = discards |> Deck.Deserialize
-                }
+            return Ok(DeserializeInstant(Map files))
         with exn ->
             return Error exn
     }
@@ -397,68 +404,3 @@ module public Persistence =
             member _.Dispose() =
                 cts.Cancel()
                 cts.Dispose()
-
-    /// <summary>
-    /// Instants as JSON: an object with the instant's event, players, deck and
-    /// discards. The event, decks and hands are arrays of the lines their own
-    /// Serialize functions write, and each player is an object with its name,
-    /// strategy, targeting, firm score and hand.
-    /// </summary>
-    module public Json =
-        open System.Text
-
-        // Takes strings, so JsonValue.Create is its string overload, which
-        // trimming keeps, rather than its generic one, which needs reflection
-        let private lines (values: string seq) : Json.Nodes.JsonArray =
-            Json.Nodes.JsonArray [|
-                for value in values -> Json.Nodes.JsonValue.Create value :> Json.Nodes.JsonNode
-            |]
-
-        let private linesOf (json: Json.JsonElement) : string list = [
-            for line in json.EnumerateArray() -> line.GetString()
-        ]
-
-        let private playerNode (player: Player) : Json.Nodes.JsonNode =
-            let json = Json.Nodes.JsonObject()
-            json["name"] <- player.Name
-            json["strategy"] <- player.Strategy |> string
-            json["targeting"] <- player.Targeting |> string
-            json["firmScore"] <- player.FirmScore
-            json["hand"] <- player.Hand |> Hand.Serialize |> lines
-            json
-
-        let private playerOf (json: Json.JsonElement) : Player = {
-            Name = json.GetProperty("name").GetString()
-            Strategy = Strategy.Parse(json.GetProperty("strategy").GetString())
-            Targeting = Targeting.Parse(json.GetProperty("targeting").GetString())
-            FirmScore = json.GetProperty("firmScore").GetUInt32()
-            Hand = Hand.Deserialize(linesOf (json.GetProperty "hand"))
-        }
-
-        /// <summary>
-        /// Converts an instant to JSON that Deserialize reads back.
-        /// </summary>
-        let public Serialize (instant: Instant) : string =
-            let json = Json.Nodes.JsonObject()
-            json["event"] <- instant.Event |> Event.Serialize |> lines
-            json["deck"] <- instant.Deck |> Deck.Serialize |> lines
-            json["discards"] <- instant.Discards |> Deck.Serialize |> lines
-            json["players"] <- instant.Players |> List.toArray |> Array.map playerNode |> Json.Nodes.JsonArray
-            json.ToJsonString()
-
-        /// <summary>
-        /// Reads an instant back from the JSON Serialize writes.
-        /// </summary>
-        let public Deserialize (json: string) : Instant =
-            use document = Json.JsonDocument.Parse json
-            let instant = document.RootElement
-
-            {
-                Event = instant.GetProperty "event" |> linesOf |> Event.Deserialize
-                Deck = instant.GetProperty "deck" |> linesOf |> Deck.Deserialize
-                Discards = instant.GetProperty "discards" |> linesOf |> Deck.Deserialize
-                Players =
-                    instant.GetProperty("players").EnumerateArray()
-                    |> Seq.map playerOf
-                    |> List.ofSeq
-            }

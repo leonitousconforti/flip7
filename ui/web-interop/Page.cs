@@ -32,17 +32,18 @@ public static partial class Page
     public static partial Task<bool> Exists(string game, int index);
 
     /// <summary>
-    /// The instant at an index of a game, as the JSON Persistence.Json writes.
+    /// The files of the instant at an index of a game, as a JSON object of each
+    /// file's name to its text.
     /// </summary>
     [JSImport("globalThis.flip7.read")]
     public static partial Task<string> Read(string game, int index);
 
     /// <summary>
-    /// Keeps the instant at an index of a game, as the JSON Persistence.Json
-    /// writes.
+    /// Keeps the files of the instant at an index of a game, in place of any it
+    /// had, given as a JSON object of each file's name to its text.
     /// </summary>
     [JSImport("globalThis.flip7.keep")]
-    public static partial Task Keep(string game, int index, string json);
+    public static partial Task Keep(string game, int index, string files);
 
     /// <summary>Forgets a game: every instant of it kept.</summary>
     [JSImport("globalThis.flip7.forget")]

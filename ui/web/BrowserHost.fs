@@ -30,7 +30,9 @@ let private listen =
     )
 
 /// The page: frames are drawn on its canvas, keys are read from it, and games
-/// are kept in IndexedDB, where every tab of the site reads them
+/// are kept in IndexedDB, where every tab of the site reads them. Each instant
+/// is kept as the files Persistence keeps it in on disk, which cross to and
+/// from the page as a JSON object of each file's name to its text
 let public host: Mvu.Host = {
     Show = Page.Show
     Listen = listen
@@ -44,7 +46,14 @@ let public host: Mvu.Host = {
         fun game index -> async {
             try
                 let! json = Page.Read(game, index) |> Async.AwaitTask
-                return Ok(Persistence.Json.Deserialize json)
+                use files = JsonDocument.Parse json
+
+                return
+                    Map [
+                        for file in files.RootElement.EnumerateObject() -> file.Name, file.Value.GetString()
+                    ]
+                    |> Persistence.DeserializeInstant
+                    |> Ok
             with error ->
                 return Error error
         }
@@ -52,10 +61,12 @@ let public host: Mvu.Host = {
         fun game index timeline ->
             timeline
             |> AsyncSeq.mapiAsync (fun offset instant -> async {
-                do!
-                    Page.Keep(game, index + int offset, Persistence.Json.Serialize instant)
-                    |> Async.AwaitTask
+                let files = Nodes.JsonObject()
 
+                for KeyValue(file, text) in Persistence.SerializeInstant instant do
+                    files[file] <- text
+
+                do! Page.Keep(game, index + int offset, files.ToJsonString()) |> Async.AwaitTask
                 return instant
             })
     Delete = fun game -> Page.Delete game |> Async.AwaitTask
