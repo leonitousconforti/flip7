@@ -135,6 +135,67 @@ let public listenTo (pump: (Key -> unit) -> unit) : (Key -> unit) -> IDisposable
                 member _.Dispose() = listener.Value <- ignore
         }
 
+/// A host's screen and keys, which a program run over another, such as a panel
+/// opened over a game, borrows for as long as it runs: it draws and reads
+/// every key meanwhile, while the program under it runs on unseen, and once it
+/// finishes the screen shows the latest frame the program under it drew. One
+/// program runs over at a time
+type public Layers(host: Host) =
+    let sync = obj ()
+    let guarded (work: unit -> 'T) : 'T = lock sync work
+    let mutable over: (Key -> unit) option = None
+    let mutable under: Key -> unit = ignore
+    let mutable latest: string option = None
+
+    /// The host of the program under, which runs for as long as the layers
+    /// are used
+    member _.Under: Host = {
+        host with
+            Display = {
+                Show =
+                    fun frame ->
+                        guarded (fun () ->
+                            latest <- Some frame
+
+                            if over.IsNone then
+                                host.Display.Show frame
+                        )
+                Listen =
+                    fun post ->
+                        guarded (fun () -> under <- post)
+
+                        host.Display.Listen(fun key ->
+                            let listener = guarded (fun () -> defaultArg over under)
+                            listener key
+                        )
+            }
+    }
+
+    /// The host of a program run over the other, until it finishes
+    member _.Over: Host = {
+        host with
+            Display = {
+                Show =
+                    fun frame ->
+                        guarded (fun () ->
+                            if over.IsSome then
+                                host.Display.Show frame
+                        )
+                Listen =
+                    fun post ->
+                        guarded (fun () -> over <- Some post)
+
+                        {
+                            new IDisposable with
+                                member _.Dispose() =
+                                    guarded (fun () ->
+                                        over <- None
+                                        latest |> Option.iter host.Display.Show
+                                    )
+                        }
+            }
+    }
+
 /// A model-view-update program: every occurrence arrives as a message, Update
 /// folds it into the model, and the effects each transition calls for are
 /// derived from how the model changed - so a request and the bookkeeping that

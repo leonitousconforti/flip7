@@ -1,8 +1,9 @@
-/// Where the players at a table connect before the game starts. A host
-/// invites a player to each seat it keeps for one, an invitation each, and
-/// takes the reply each player sends back; a player joins from an invitation
-/// and sends back the reply it makes. The codes are carried by hand, copied
-/// and pasted between devices, so no server is needed to connect them
+/// Where the players at a table connect, before the game starts or to come
+/// back to it partway through. A host invites a player to each seat it keeps
+/// for one, an invitation each, and takes the reply each player sends back; a
+/// player joins from an invitation and sends back the reply it makes. The
+/// codes are carried by hand, copied and pasted between devices, so no server
+/// is needed to connect them
 module public Lobby
 
 open System
@@ -38,6 +39,39 @@ let private typed (key: Mvu.Key) (field: string) : string option =
     | ConsoleKey.Backspace -> Some(field.Substring(0, max 0 (field.Length - 1)))
     | _ when codeCharacter key.KeyChar -> Some(field + string key.KeyChar)
     | _ -> None
+
+/// The invitations to the seats at a table, from the players named as from.
+/// A seat's is made when first asked for and kept until it is answered, so an
+/// invitation already sent stays good however often its seat comes on screen,
+/// and an answer that cannot connect has the seat invited afresh
+type public Invitations(host: Mvu.Host, from: string) =
+    let offered =
+        ConcurrentDictionary<string, Lazy<Threading.Tasks.Task<string * (string -> Async<Mvu.Peer>)>>>()
+
+    /// The code of a seat's invitation, made unless one is out. An offer that
+    /// could not be made is made afresh when next asked for
+    member _.Code(seat: string) : Async<string> = async {
+        let made =
+            offered.GetOrAdd(seat, fun _ -> lazy (Async.StartAsTask host.Multiplayer.Offer))
+
+        try
+            let! description, _ = made.Value |> Async.Await
+            return Wire.InviteCode { From = from; Seat = seat; Offer = description }
+        with error ->
+            offered.TryRemove(Collections.Generic.KeyValuePair(seat, made)) |> ignore
+            return raise error
+    }
+
+    /// Connects a seat with the answer to its invitation. An invitation is
+    /// answered once, so the seat is invited afresh from then on, connected or
+    /// not
+    member _.Connect(seat: string, answer: string) : Async<Mvu.Peer> = async {
+        match offered.TryRemove seat with
+        | true, offer ->
+            let! _, accept = offer.Value |> Async.Await
+            return! accept answer
+        | false, _ -> return invalidOp $"{seat} has no invite out"
+    }
 
 // How far a seat's invitation has got
 type private Standing =
@@ -133,7 +167,9 @@ let private takeReply (model: Hosting) : Hosting =
                 Notice = Some $"{reply.Seat} has no invite out yet"
           }
 
-let private hostingUpdate (address: string) (msg: HostingMsg) (model: Hosting) : Hosting =
+// A lobby partway through a game invites players back to the seats they left,
+// over the game, which goes on underneath, rather than before it is dealt
+let private hostingUpdate (address: string) (during: bool) (msg: HostingMsg) (model: Hosting) : Hosting =
     match msg with
     | Tick -> {
         model with
@@ -154,7 +190,7 @@ let private hostingUpdate (address: string) (msg: HostingMsg) (model: Hosting) :
                     |> List.tryFind (fun (_, standing) -> standing <> Joined)
                     |> Option.map fst
                     |> Option.defaultValue seat
-                Notice = Some $"{seat} joined"
+                Notice = Some(if during then $"{seat} is back" else $"{seat} joined")
         }
     // An offer is answered once, so the seat is offered again
     | Failed(seat, problem) -> {
@@ -222,7 +258,7 @@ let private described (standing: Standing) : string =
     | Joined -> "joined"
     | Broken _ -> "no invite"
 
-let private hostingView (address: string) (model: Hosting) : string =
+let private hostingView (address: string) (during: bool) (model: Hosting) : string =
     let joined =
         model.Seats
         |> List.filter (fun (_, standing) -> standing = Joined)
@@ -270,31 +306,38 @@ let private hostingView (address: string) (model: Hosting) : string =
         else
             [ " " + seats ] @ invite @ [ field ]
 
+    let title, status, back =
+        if during then
+            "invite back: players rejoin with flip7 join or the link", "back", "back to the table"
+        else
+            "invite: players join with flip7 join or the link", "joined", "quit"
+
     RenderLobby
-        "invite: players join with flip7 join or the link"
-        $"{joined} of {model.Seats.Length} joined"
+        title
+        $"{joined} of {model.Seats.Length} {status}"
         caption
         lines
         model.Notice
-        "[space] copy invite   [↔] seat   [enter] take reply   [esc] quit"
+        $"[space] copy invite   [↔] seat   [enter] take reply   [esc] {back}"
 
-/// Invites a player to each seat named, from the players named as from: shows
-/// a seat's invitation at a time, takes the reply each player sends back, and
-/// connects to them. Returns every seat's connection once every seat is taken,
-/// or None if the host quits first. Each player is told whom the table still
-/// waits on whenever someone joins
-let public Invite (host: Mvu.Host) (from: string) (seats: string list) : Async<Map<string, Mvu.Peer> option> = async {
-    let accepts = ConcurrentDictionary<string, string -> Async<Mvu.Peer>>()
-    let peers = ConcurrentDictionary<string, Mvu.Peer>()
-
+// Invites a player to each seat named, on their invitations: shows a seat's
+// invitation at a time, takes the reply each player sends back, connects to
+// them and hands each connection to joined. Returns whether every seat was
+// taken before the host left
+let private inviting
+    (host: Mvu.Host)
+    (invitations: Invitations)
+    (seats: string list)
+    (joined: string -> Mvu.Peer -> unit)
+    (during: bool)
+    : Async<bool> = async {
     let execute (dispatch: HostingMsg -> unit) (effect: HostingEffect) : unit =
         match effect with
         | MakeOffer seat ->
             async {
                 try
-                    let! offer, accept = host.Multiplayer.Offer
-                    accepts[seat] <- accept
-                    dispatch (Offered(seat, Wire.InviteCode { From = from; Seat = seat; Offer = offer }))
+                    let! code = invitations.Code seat
+                    dispatch (Offered(seat, code))
                 with error ->
                     dispatch (Unoffered(seat, reason error))
             }
@@ -302,16 +345,10 @@ let public Invite (host: Mvu.Host) (from: string) (seats: string list) : Async<M
         | Connect(seat, answer) ->
             async {
                 try
-                    let! connecting = Async.StartChild(accepts[seat] answer, connectSeconds * 1000)
+                    let! connecting =
+                        Async.StartChild(invitations.Connect(seat, answer), connectSeconds * 1000)
                     let! peer = connecting
-                    peers[seat] <- peer
-
-                    let waiting = seats |> List.filter (peers.ContainsKey >> not)
-                    let seating = Wire.Serialize(Wire.Seating waiting)
-
-                    for joined in peers.Values do
-                        joined.Send seating
-
+                    joined seat peer
                     dispatch (Connected seat)
                 with
                 | :? TimeoutException -> dispatch (Failed(seat, $"no connection within {connectSeconds} seconds"))
@@ -337,25 +374,57 @@ let public Invite (host: Mvu.Host) (from: string) (seats: string list) : Async<M
                 Copying = None
                 Quit = false
             }
-            Update = hostingUpdate host.Multiplayer.Address
+            Update = hostingUpdate host.Multiplayer.Address during
             Effects = hostingEffects
             Execute = execute
             Subscribe = ignore
             ViewKey = id
-            View = hostingView host.Multiplayer.Address
+            View = hostingView host.Multiplayer.Address during
             Quit = fun model -> model.Quit || everyoneJoined model
             Key = Pressed
             Tick = Tick
         }
 
-    if everyoneJoined model then
-        return Some(peers |> Seq.map (fun pair -> pair.Key, pair.Value) |> Map.ofSeq)
-    else
+    return everyoneJoined model
+}
+
+/// Invites a player to each seat named, from the players named as from: shows
+/// a seat's invitation at a time, takes the reply each player sends back, and
+/// connects to them. Returns every seat's connection once every seat is taken,
+/// or None if the host quits first. Each player is told whom the table still
+/// waits on whenever someone joins
+let public Invite (host: Mvu.Host) (from: string) (seats: string list) : Async<Map<string, Mvu.Peer> option> = async {
+    let peers = ConcurrentDictionary<string, Mvu.Peer>()
+
+    let joined (seat: string) (peer: Mvu.Peer) : unit =
+        peers[seat] <- peer
+        let waiting = seats |> List.filter (peers.ContainsKey >> not)
+        let seating = Wire.Serialize(Wire.Seating waiting)
+
+        for joined in peers.Values do
+            joined.Send seating
+
+    match! inviting host (Invitations(host, from)) seats joined false with
+    | true -> return Some(peers |> Seq.map (fun pair -> pair.Key, pair.Value) |> Map.ofSeq)
+    | false ->
         for peer in peers.Values do
             peer.Close()
 
         return None
 }
+
+/// Invites the players named back to their seats partway through a game,
+/// over the game's screen, which goes on underneath: shows a seat's invitation
+/// at a time, the one it was given until it is answered, takes the reply each
+/// player sends back, and hands each who connects to joined. Returns once
+/// every seat is taken again or the host goes back to the game
+let public InviteBack
+    (host: Mvu.Host)
+    (invitations: Invitations)
+    (seats: string list)
+    (joined: string -> Mvu.Peer -> unit)
+    : Async<unit> =
+    inviting host invitations seats joined true |> Async.Ignore
 
 // How far joining a table has got
 type private Joining =
@@ -369,8 +438,9 @@ type private Joining =
     | Replied of Wire.Invite * code: string
     // Connected, the table waiting on these players to join
     | Seated of Wire.Invite * waiting: string list
-    // The game has started, under the name the host keeps it as
-    | Begun of Wire.Invite * game: string
+    // The game has started, or goes on, under the name the app that dealt it
+    // keeps it as, with how many of its instants were kept before then
+    | Begun of Wire.Invite * game: string * kept: int
     // The connection could not be made, or the host left before the game began
     | Lost of problem: string
 
@@ -391,7 +461,7 @@ type private GuestMsg =
     | Answered of code: string
     | Connected
     | Waiting of names: string list
-    | Started of game: string
+    | Started of game: string * kept: int
     | Dropped of problem: string
     | Copied of bool
     | Tick
@@ -424,7 +494,7 @@ let private guestUpdate (msg: GuestMsg) (model: Guest) : Guest =
     | Answered code, Answering invite -> { model with Joining = Replied(invite, code) }
     | Connected, Replied(invite, _) -> { model with Joining = Seated(invite, []); Notice = None }
     | Waiting names, Seated(invite, _) -> { model with Joining = Seated(invite, names) }
-    | Started game, Seated(invite, _) -> { model with Joining = Begun(invite, game) }
+    | Started(game, kept), Seated(invite, _) -> { model with Joining = Begun(invite, game, kept) }
     | Dropped problem, _ -> { model with Joining = Lost problem; Notice = None }
     | Copied copied, _ -> {
         model with
@@ -462,43 +532,51 @@ let private guestEffects (before: Guest) (after: Guest) : GuestEffect list = [
         | None -> ()
 ]
 
-let private guestView (model: Guest) : string =
+// Joining partway through a game, the game's screen is gone back to rather
+// than left
+let private guestView (during: bool) (model: Guest) : string =
     let status (invite: Wire.Invite) =
         $"join: {invite.From}'s table", $"you sit as {invite.Seat}"
+
+    let quit = if during then "back to the table" else "quit"
 
     let (left, right), caption, lines, keys =
         match model.Joining with
         | Given _
         | Pasting ->
             ("join: a table", ""),
-            "paste the invite you were sent, then press enter",
+            (if during then
+                 "paste the invite whoever hosts the game now sent you, then press enter"
+             else
+                 "paste the invite you were sent, then press enter"),
             [ Field "invite: " model.Typed ],
-            "[enter] join   [esc] quit"
+            $"[enter] join   [esc] {quit}"
         | Answering invite ->
             status invite,
             $"{invite.From} invited you to sit as {invite.Seat}",
             [ "  making your reply..." ],
-            "[esc] quit"
+            $"[esc] {quit}"
         | Replied(invite, code) ->
             status invite,
             $"send {invite.From} this reply, then wait for them to paste it",
             Chunks codeColumns code |> List.map ((+) "  "),
-            "[space] copy reply   [esc] quit"
+            $"[space] copy reply   [esc] {quit}"
         | Seated(invite, []) -> status invite, "connected", [ "  waiting for the game to start..." ], "[esc] leave"
         | Seated(invite, waiting) ->
             status invite, "connected", [ $"""  waiting for {String.concat ", " waiting} to join...""" ], "[esc] leave"
-        | Begun(invite, _) -> status invite, "the game is starting", [], ""
-        | Lost problem -> ("join: a table", ""), problem, [], "[any key] leave"
+        | Begun(invite, _, _) -> status invite, "the game is starting", [], ""
+        | Lost problem ->
+            ("join: a table", ""), problem, [], (if during then $"[any key] {quit}" else "[any key] leave")
 
     RenderLobby left right caption lines model.Notice keys
 
-/// Joins a table from an invitation, asked for here unless given, whether as
-/// its code or as a link with it: makes the reply to send back, shows it, and
-/// connects once the host takes it. Returns the invitation, the connection and
-/// the name the host keeps the game as, once the game starts, or None if the
-/// player leaves first or the connection is lost. Whom the table still waits
-/// on is shown until then
-let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * Mvu.Peer * string) option> = async {
+// Joins a table from an invitation, asked for here unless given, before its
+// game starts or during it
+let private joining
+    (host: Mvu.Host)
+    (invite: string option)
+    (during: bool)
+    : Async<(Wire.Invite * Mvu.Peer * string * int) option> = async {
     let mutable peer: Mvu.Peer option = None
 
     // Set once the lobby is left before the game starts, so that a connection
@@ -515,7 +593,7 @@ let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * 
             | Ok(Wire.Seating waiting) ->
                 dispatch (Waiting waiting)
                 return! listen dispatch connection
-            | Ok(Wire.Started game) -> dispatch (Started game)
+            | Ok(Wire.Started(game, kept)) -> dispatch (Started(game, kept))
             | Ok(Wire.Ended _) -> dispatch (Dropped "the host left before the game started")
             | _ -> return! listen dispatch connection
     }
@@ -564,7 +642,7 @@ let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * 
             Execute = execute
             Subscribe = ignore
             ViewKey = id
-            View = guestView
+            View = guestView during
             Quit =
                 fun model ->
                     match model.Joining with
@@ -575,7 +653,7 @@ let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * 
         }
 
     match model.Joining, peer with
-    | Begun(invite, game), Some connection -> return Some(invite, connection, game)
+    | Begun(invite, game, kept), Some connection -> return Some(invite, connection, game, kept)
     | _, Some connection ->
         left <- true
         connection.Send(Wire.Serialize Wire.Left)
@@ -585,3 +663,18 @@ let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * 
         left <- true
         return None
 }
+
+/// Joins a table from an invitation, asked for here unless given, whether as
+/// its code or as a link with it: makes the reply to send back, shows it, and
+/// connects once the host takes it. Returns the invitation, the connection,
+/// the name the app that dealt the game keeps it as, and how many instants of
+/// it were kept before then, which the host sends first, once the game starts,
+/// or None if the player leaves first or the connection is lost. Whom the
+/// table still waits on is shown until then. A game already under way, which
+/// a player can be invited back to, has started
+let public Join (host: Mvu.Host) (invite: string option) : Async<(Wire.Invite * Mvu.Peer * string * int) option> =
+    joining host invite false
+
+/// Joins a table again from an invitation pasted here, over the screen of the
+/// game the connection to was lost, which is gone back to instead of left
+let public Rejoin (host: Mvu.Host) : Async<(Wire.Invite * Mvu.Peer * string * int) option> = joining host None true
