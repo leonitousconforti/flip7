@@ -107,6 +107,30 @@ let ``an instant written reads back identically`` () =
     Assert.Equal(instant, written)
     Assert.Equal(Ok instant, Persistence.ReadInstantAsync(kept.Read 0) |> Async.RunSynchronously)
 
+[<Fact>]
+let ``an instant's event is written once the rest of it is`` () =
+    let instant = gameOf 42 |> played |> List.item 3
+
+    // Each write starts the moment it is asked for, as the page's do, and
+    // notes when it starts and, a moment later, when it ends
+    let log = ConcurrentQueue<string>()
+
+    let write (file: Persistence.File) (_: string) : Async<unit> =
+        log.Enqueue $"start {file.Name}"
+
+        async {
+            do! Async.Sleep 5
+            log.Enqueue $"end {file.Name}"
+        }
+
+    Persistence.WriteInstantAsync write instant |> Async.RunSynchronously |> ignore
+
+    // Its deck, discards and players have all started and ended by the time
+    // its event starts, so a reader that finds the event finds the rest
+    let writes = List.ofSeq log
+    Assert.Equal(2 * (3 + instant.Players.Length), writes.Length)
+    Assert.Equal<string list>([ "start event.txt"; "end event.txt" ], List.skip (writes.Length - 2) writes)
+
 // ---- timelines ----
 
 [<Fact>]
@@ -315,7 +339,7 @@ let ``a store that reads an instant before ingesting it still caches the instant
     | Error error -> Assert.IsType<FileNotFoundException>(error) |> ignore
 
 [<Fact>]
-let ``a store over functions that throw asks again whether an instant exists and reports one it cannot read`` () =
+let ``a store over storage that throws asks again whether an instant exists and reports one it cannot read`` () =
     let game = gameOf 42 |> played
 
     let roundEndedAt =
@@ -324,27 +348,29 @@ let ``a store over functions that throw asks again whether an instant exists and
         |> List.filter (fun (_, instant) -> instant.Event.IsRoundEnded)
         |> List.map fst
 
+    let kept = Kept()
+    writeAll (Persistence.WriteTimelineLazy kept.Write) game
+
     // Asked whether the first round's end exists, the storage throws once,
     // and reading the instant after the opening one always throws
     let hasThrown = ref false
 
-    let exists (index: int) : Async<bool> = async {
-        if index = roundEndedAt.Head && not hasThrown.Value then
+    let readFile (index: int) (file: Persistence.File) : Async<string option> = async {
+        if
+            index = roundEndedAt.Head
+            && file = Persistence.File.Event
+            && not hasThrown.Value
+        then
             hasThrown.Value <- true
             failwith "the storage went away"
 
-        return index < game.Length
-    }
-
-    let read (index: int) : Async<Result<Instant, exn>> = async {
-        if index = 1 then
+        if index = 1 && file <> Persistence.File.Event then
             failwith "a torn instant"
 
-        return Ok game[index]
+        return! kept.Read index file
     }
 
-    use store =
-        new Persistence.TimelineStore(exists, read, ingestDelayMilliseconds = 0L)
+    use store = new Persistence.TimelineStore(readFile, ingestDelayMilliseconds = 0L)
 
     // Had the store skipped the first round's end as unreadable rather than
     // asking again, it would be missing from the round ends

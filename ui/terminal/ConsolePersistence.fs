@@ -23,18 +23,20 @@ let public Games (root: string) : Async<string list> = async {
 
 /// Reads a file of the instant at an index of a game kept under a root, or
 /// None when there is none
-let public Read (root: string) (game: string) (index: int) (file: Persistence.File) : Async<string option> =
-    // A task rather than an async, whose await of the read would raise the
-    // file's absence wrapped in an AggregateException
-    task {
-        try
-            let! text = File.ReadAllTextAsync(Path.Join(root, game, string index, file.Name))
-            return Some text
-        with
-        | :? FileNotFoundException
-        | :? DirectoryNotFoundException -> return None
-    }
-    |> Async.AwaitTask
+let public Read (root: string) (game: string) (index: int) (file: Persistence.File) : Async<string option> = async {
+    // The read is a task, whose await raises the file's absence as it is
+    // rather than wrapped in an AggregateException
+    return!
+        task {
+            try
+                let! text = File.ReadAllTextAsync(Path.Join(root, game, string index, file.Name))
+                return Some text
+            with
+            | :? FileNotFoundException
+            | :? DirectoryNotFoundException -> return None
+        }
+        |> Async.AwaitTask
+}
 
 /// Writes a file of the instant at an index of a game kept under a root, in
 /// place of what it held. The text is staged beside the file and renamed into

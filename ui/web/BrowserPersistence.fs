@@ -23,8 +23,9 @@ let public Read (game: string) (index: int) (file: Persistence.File) : Async<str
 }
 
 /// Keeps a file of the instant at an index of a game, in place of what it held
-let public Write (game: string) (index: int) (file: Persistence.File) (text: string) : Async<unit> =
-    Page.Write(game, index, file.Name, text) |> Async.AwaitTask
+let public Write (game: string) (index: int) (file: Persistence.File) (text: string) : Async<unit> = async {
+    do! Page.Write(game, index, file.Name, text) |> Async.AwaitTask
+}
 
 /// Forgets a game: every file of every instant of it, at once
-let public Delete (game: string) : Async<unit> = Page.Delete game |> Async.AwaitTask
+let public Delete (game: string) : Async<unit> = async { do! Page.Delete game |> Async.AwaitTask }
