@@ -15,11 +15,11 @@
     <Compile Include="components/MultiSelect.fs" />
     <Compile Include="components/Seats.fs" />
     <Compile Include="components/Scrubber.fs" />
+    <Compile Include="components/Players.fs" />
 
     <Compile Include="shared/Stats.fs" />
 
     <Compile Include="renderers/Layout.fs" />
-    <Compile Include="renderers/Players.fs" />
     <Compile Include="renderers/ReplayScreen.fs" />
     <Compile Include="renderers/PlayScreen.fs" />
     <Compile Include="renderers/DeleteScreen.fs" />
