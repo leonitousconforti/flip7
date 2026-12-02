@@ -4,43 +4,12 @@ open System
 
 open Flip7
 
-type private Model = {
-    Cursor: int
-    Snapshot: Persistence.Snapshot
-    // The cursor frame: None renders as loading until its read lands
-    Frame: Result<Instant, exn> option
-    // The index of the one in-flight frame read: declaring it here is what
-    // requests it. At most one read is ever outstanding, so scrubbing through
-    // frames never piles abandoned work onto the store - skipped frames are
-    // simply never requested.
-    Reading: int option
-    // Whether a snapshot refresh is in flight: turning this on is what requests
-    // one. Exactly one stays outstanding, re-requested by the heartbeat, so a
-    // stalled store leaves the UI live on the last-known values instead of
-    // locked up.
-    Refreshing: bool
-    Quit: bool
-} with
-    // Nothing in flight and nothing on screen; the first heartbeat requests the
-    // first snapshot through the same path as every later one
-    static member Init: Model = {
-        Cursor = 0
-        Snapshot = Persistence.Snapshot.Empty
-        Frame = None
-        Reading = None
-        Refreshing = false
-        Quit = false
-    }
+type private Model = { Scrubber: Scrubber.Model; Quit: bool }
 
 type private Msg =
     | Pressed of ConsoleKey
-    | Refreshed of Persistence.Snapshot
-    | Loaded of index: int * result: Result<Instant, exn>
+    | Scrubbed of Scrubber.Msg
     | Tick
-
-type private Effect =
-    | RefreshSnapshot
-    | ReadFrame of index: int
 
 let private moveCursor (snapshot: Persistence.Snapshot) (cursor: int) (key: ConsoleKey) : int option =
     match key with
@@ -59,60 +28,38 @@ let private moveCursor (snapshot: Persistence.Snapshot) (cursor: int) (key: Cons
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
     | Pressed key ->
-        match moveCursor model.Snapshot model.Cursor key with
+        match moveCursor model.Scrubber.Snapshot model.Scrubber.Cursor key with
         | None -> { model with Quit = true }
-        | Some cursor ->
-            let cursor = max 0 cursor
-            if cursor = model.Cursor then
-                model
-            else
+        | Some cursor -> {
+            model with
+                Scrubber = Scrubber.Move (max 0 cursor) model.Scrubber
+          }
 
-            match model.Reading with
-            | None -> {
-                model with
-                    Cursor = cursor
-                    Frame = None
-                    Reading = Some cursor
-              }
-            | Some _ -> { model with Cursor = cursor; Frame = None }
+    // A game the store finds nothing of, and never will, is left at once
+    | Scrubbed msg ->
+        let scrubber = Scrubber.Update msg model.Scrubber
 
-    | Refreshed snapshot ->
-        let model' = { model with Snapshot = snapshot; Refreshing = false }
-        if snapshot.Count = 0 && snapshot.IsComplete then
-            { model' with Quit = true }
-        elif snapshot.Count > 0 && model.Frame.IsNone && model.Reading.IsNone then
-            { model' with Reading = Some model.Cursor }
-        else
-            model'
+        {
+            Scrubber = scrubber
+            Quit = model.Quit || scrubber.Snapshot.Count = 0 && scrubber.Snapshot.IsComplete
+        }
 
-    | Loaded(index, result) ->
-        if index = model.Cursor then
-            { model with Reading = None; Frame = Some result }
-        else
-            { model with Reading = Some model.Cursor }
-
-    | Tick -> { model with Refreshing = true }
-
-let private effects (before: Model) (after: Model) : Effect list = [
-    if after.Reading <> before.Reading then
-        match after.Reading with
-        | Some index -> ReadFrame index
-        | None -> ()
-
-    if after.Refreshing && not before.Refreshing then
-        RefreshSnapshot
-]
+    | Tick -> { model with Scrubber = Scrubber.Refresh model.Scrubber }
 
 let private viewKey (model: Model) =
-    let loading = model.Snapshot.Count > 0 && model.Frame.IsNone
-    model.Cursor, model.Snapshot, model.Frame, (if loading then Spinner.Spin() else 0L)
+    let scrubber = model.Scrubber
+    let settled = Scrubber.Settled scrubber
+    let loading = scrubber.Snapshot.Count > 0 && settled.IsNone
+    scrubber.Cursor, scrubber.Snapshot, settled, (if loading then Spinner.Spin() else 0L)
 
 let private view (source: string) (model: Model) : string =
-    if model.Snapshot.Count > 0 then
-        match model.Frame with
-        | Some(Ok instant) -> RenderTable source model.Snapshot model.Cursor instant
-        | Some(Error error) -> RenderError source model.Snapshot model.Cursor error
-        | None -> RenderLoading source model.Snapshot model.Cursor (Spinner.Spin())
+    let scrubber = model.Scrubber
+
+    if scrubber.Snapshot.Count > 0 then
+        match Scrubber.Settled scrubber with
+        | Some(Ok instant) -> RenderTable source scrubber.Snapshot scrubber.Cursor instant
+        | Some(Error error) -> RenderError source scrubber.Snapshot scrubber.Cursor error
+        | None -> RenderLoading source scrubber.Snapshot scrubber.Cursor (Spinner.Spin())
     else
         ""
 
@@ -127,36 +74,14 @@ let public Run
     (pace: int option)
     (cacheCapacity: int option)
     : Async<unit> = async {
-    use store =
-        new Persistence.TimelineStore(
-            host.Exists game,
-            host.Read game,
-            ?ingestDelayMilliseconds = Option.map int64 pace,
-            ?cacheCapacity = cacheCapacity,
-            emitPlayersInSeatedOrder = true
-        )
-
-    let execute (dispatch: Msg -> unit) (effect: Effect) : unit =
-        match effect with
-        | RefreshSnapshot ->
-            async {
-                let! snapshot = store.Snapshot
-                dispatch (Refreshed snapshot)
-            }
-            |> Async.Start
-        | ReadFrame index ->
-            async {
-                let! result = store.Read index
-                dispatch (Loaded(index, result))
-            }
-            |> Async.Start
+    use store = Scrubber.Open host game pace cacheCapacity
 
     do!
         Mvu.run host {
-            Init = Model.Init
+            Init = { Scrubber = Scrubber.Empty; Quit = false }
             Update = update
-            Effects = effects
-            Execute = execute
+            Effects = fun before after -> Scrubber.Effects before.Scrubber after.Scrubber
+            Execute = fun dispatch -> Scrubber.Execute store (Scrubbed >> dispatch)
             Subscribe = ignore
             ViewKey = viewKey
             View = view source

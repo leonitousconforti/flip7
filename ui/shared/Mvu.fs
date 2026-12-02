@@ -59,6 +59,22 @@ type public Host = {
 
         readFrom 0 []
 
+/// A host's Listen over a pump that reads keys for the life of the process,
+/// since a read of the next key cannot be cancelled: the pump starts once a
+/// program first listens, and hands each key to whichever program listens then
+let public listenTo (pump: (Key -> unit) -> unit) : (Key -> unit) -> IDisposable =
+    let listener: (Key -> unit) ref = ref ignore
+    let pumping = lazy (pump (fun key -> listener.Value key))
+
+    fun post ->
+        listener.Value <- post
+        pumping.Force()
+
+        {
+            new IDisposable with
+                member _.Dispose() = listener.Value <- ignore
+        }
+
 /// A model-view-update program: every occurrence arrives as a message, Update
 /// folds it into the model, and the effects each transition calls for are
 /// derived from how the model changed - so a request and the bookkeeping that

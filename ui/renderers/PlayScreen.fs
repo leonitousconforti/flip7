@@ -13,6 +13,4 @@ let public RenderPlay
     let status = statusLine "play: first to 200pts wins" $"round {round}"
     let captionStyle = captionStyle instant.Event
     let caption = string instant.Event |> centered width |> styled captionStyle
-    let content = playerRows prompting aiming instant
-    let bottom = "\n\n"
-    Frame status caption content bottom footer
+    Frame status caption (playerRows prompting aiming instant) [] footer

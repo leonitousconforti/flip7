@@ -14,6 +14,7 @@
     <Compile Include="components/Select.fs" />
     <Compile Include="components/MultiSelect.fs" />
     <Compile Include="components/Seats.fs" />
+    <Compile Include="components/Scrubber.fs" />
 
     <Compile Include="shared/Stats.fs" />
 
@@ -30,6 +31,7 @@
     <Compile Include="shared/Editor.fs" />
 
     <Compile Include="Replay.fs" />
+    <Compile Include="ReplayList.fs" />
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />

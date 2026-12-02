@@ -108,7 +108,7 @@ let public RenderPicks
         else
             "[q/esc] quit"
 
-    Frame status caption (filled content) "\n\n" (keys footer)
+    Frame status caption content [] (keys footer)
 
 /// Inference over some games under way: what it is reading, or why it failed
 let public RenderStudying (games: int) (failure: string option) (spin: int64) : string =
@@ -126,7 +126,7 @@ let public RenderStudying (games: int) (failure: string option) (spin: int64) : 
             |> centered width
             |> styled [ Ansi.Dim; Ansi.Cyan ]
 
-    Frame status caption (filled []) "\n\n" (keys "[q/esc] back")
+    Frame status caption [] [] (keys "[q/esc] back")
 
 /// What inference over some games makes of everyone seated at them, most
 /// decisions first: how often they hit, the strategy that best explains their
@@ -232,4 +232,4 @@ let public RenderInference
 
     let content = [ styled [ Ansi.Dim ] header ] @ rows @ [ "" ] @ detail
 
-    Frame status caption (filled content) (String.concat "\n" bottom) (keys "[↕] player   [q/esc] back")
+    Frame status caption content bottom (keys "[↕] player   [q/esc] back")

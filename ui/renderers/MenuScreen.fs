@@ -16,4 +16,4 @@ let public RenderMenu (options: (string * string) list) (choice: int) (notice: s
     let notice = notice |> List.collect wrapped |> List.map (fun line -> $" {line}")
     let content = rows @ [ "" ] @ notice
 
-    Frame status caption (filled content) "\n\n" (keys "[↕] pick   [enter] go   [q/esc] quit")
+    Frame status caption content [] (keys "[↕] pick   [enter] go   [q/esc] quit")

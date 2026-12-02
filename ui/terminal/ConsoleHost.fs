@@ -5,18 +5,16 @@ open System.IO
 
 open Flip7
 
-let mutable private listener: Mvu.Key -> unit = ignore
-
 // Console.ReadKey cannot be cancelled, so one thread reads every key the
-// process gets and hands each to whichever program is listening
-let private pump =
-    lazy
+// process gets, for every host the process opens
+let private listen =
+    Mvu.listenTo (fun post ->
         let thread =
             Threading.Thread(fun () ->
                 while true do
                     let key = Console.ReadKey true
 
-                    listener {
+                    post {
                         Key = key.Key
                         KeyChar = key.KeyChar
                         Modifiers = key.Modifiers
@@ -25,6 +23,7 @@ let private pump =
 
         thread.IsBackground <- true
         thread.Start()
+    )
 
 /// The terminal, with its games kept on disk under a directory, each in a
 /// directory of its own named for the game: frames are drawn over the last from
@@ -40,15 +39,7 @@ let public at (root: string) : Mvu.Host = {
             |> List.map (padRight 80)
             |> String.concat "\n"
             |> Console.Write
-    Listen =
-        fun post ->
-            listener <- post
-            pump.Force()
-
-            {
-                new IDisposable with
-                    member _.Dispose() = listener <- ignore
-            }
+    Listen = listen
     Games = async {
         if Directory.Exists root then
             return

@@ -35,13 +35,15 @@ let internal captionStyle (event: Event) : string list =
     | Froze _ -> [ Ansi.BrightCyan ]
     | _ -> []
 
+/// A player's row: three lines, their name and score beside a box for each
+/// card in their hand
 let public playerRow
     (probabilityToBust: float)
     (highlighted: bool)
     (dimmed: bool)
     (annotation: string)
     (player: Player)
-    : string =
+    : string list =
     let isBusted = Hand.IsBust player.Hand
     let tentativeScore = if isBusted then 0u else Hand.Score player.Hand
 
@@ -67,13 +69,14 @@ let public playerRow
         |> styled (if highlighted then [ Ansi.Inverse ] else [])
         |> styled (if dimmed then [ Ansi.Dim; Ansi.Italic ] else [])
 
-    [ top; mid; bot ] |> List.map style |> String.concat "\n"
+    [ top; mid; bot ] |> List.map style
 
+/// The lines of every player's row at an instant, in the order they sit
 let public playerRows (prompting: string option) (aiming: string option) (instant: Instant) : string list =
     let actor = instant.Event.Actor()
 
     instant.Players
-    |> List.map (fun player ->
+    |> List.collect (fun player ->
         let onlyPlayerNotBusted =
             instant.Players
             |> List.forall (fun p -> Hand.IsBust p.Hand || p.Name = player.Name)

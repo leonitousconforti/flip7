@@ -44,6 +44,15 @@ type public Seat =
         | Bot name -> name
         | Sage -> sageName
 
+// The names of the people seated, in the order they sit
+let private peopleAt (seats: Seat list) : string list =
+    seats
+    |> List.choose (fun seat ->
+        match seat with
+        | Seat.Person name -> Some name
+        | _ -> None
+    )
+
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's, every person named, with spaces around a name dropped,
 /// since a name is shown padded to its column where they cannot be seen, no two
@@ -61,14 +70,7 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
         )
 
     let names = seats |> List.map _.Name
-
-    let people =
-        seats
-        |> List.choose (fun seat ->
-            match seat with
-            | Seat.Person name -> Some name
-            | _ -> None
-        )
+    let people = peopleAt seats
 
     let folded (name: string) = name.ToUpperInvariant()
     let reserved = sageName :: List.map fst Bots
@@ -180,8 +182,65 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
     return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
 }
 
+// What Sage knows of everyone before a game: every game played here before,
+// read before the game is kept. A timeline is read whole before it is studied,
+// so that one that cannot be read, such as one written by an older version, is
+// skipped rather than studied in part. Simulated games are written under the
+// same root with whatever names and strategies were asked for, and games were
+// played here before each bot kept its name, and either would blend into a
+// bot's study under its name. So a game is studied only if its first instant,
+// read before the rest, seats a Custom strategy and seats every bot it does as
+// a game played here would: every game played here seats a person on a Custom
+// strategy, and a simulated game that declares one stops at the first question
+// it asks of that seat. Reading takes some 50 ms a game on disk, so a long
+// history keeps the screen blank for seconds, and a line says why until the
+// first frame draws over it
+let private studyHere (host: Mvu.Host) : Async<Study> = async {
+    let studies (seated: Instant) : bool =
+        seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
+        && seated.Players
+           |> List.forall (fun player ->
+               Bots
+               |> List.forall (fun (name, strategy) ->
+                   player.Name <> name
+                   || (player.Strategy, player.Targeting) = (strategy, Targeting.ChoosesRandomly)
+               )
+           )
+
+    let! games = host.Games
+
+    match games.Length with
+    | 0 -> ()
+    | 1 -> host.Show "Sage is reading the game played here before..."
+    | count -> host.Show $"Sage is reading the {count} games played here before..."
+
+    let! timelines =
+        Async.Parallel(
+            games
+            |> List.map (fun game -> async {
+                try
+                    match! host.Read game 0 with
+                    | Ok seated when studies seated ->
+                        let! instants = host.ReadGame game
+                        return Some(game, instants)
+                    | _ -> return None
+                with _ ->
+                    return None
+            }),
+            maxDegreeOfParallelism = Environment.ProcessorCount
+        )
+
+    return! StudyOf(Array.choose id timelines)
+}
+
+// A quit, and an edit with the game it splices in, each unwind the engine from
+// the question it is paused at
 type private QuitException() =
     inherit Exception()
+
+type private EditException(splice: Editor.Splice) =
+    inherit Exception()
+    member _.Splice = splice
 
 type private Prompt = {
     Round: uint
@@ -229,16 +288,9 @@ type private Model = {
     AskedAt: Map<int, string>
     // The editing overlay; only ever opened while a prompt is being asked
     Editor: Editor.Model option
-    // The newest instant shown; the screen is always a view of its frame
-    Cursor: int
-    Snapshot: Persistence.Snapshot
-    Frame: Result<Instant, exn> option
-    // The index of the one in-flight frame read: declaring it here is what
-    // requests it, and the cursor never advances past an unread frame
-    Reading: int option
-    // Whether a snapshot refresh is in flight: declaring it here is what
-    // requests one, re-requested by the heartbeat
-    Refreshing: bool
+    // The newest instant shown, which the cursor follows one instant at a
+    // time, never past one unread: the screen is always a view of its frame
+    Scrubber: Scrubber.Model
     // The answer to the current prompt: declaring it here is what sends it
     Resolved: Decision option
     Quit: bool
@@ -248,14 +300,12 @@ type private Msg =
     | Pressed of Mvu.Key
     | Prompted of Prompt
     | Aiming of Aim
-    | Refreshed of Persistence.Snapshot
-    | Loaded of index: int * result: Result<Instant, exn>
+    | Scrubbed of Scrubber.Msg
     | Quitted
     | Tick
 
 type private Effect =
-    | RefreshSnapshot
-    | ReadFrame of index: int
+    | Scrub of Scrubber.Effect
     | Resolve of Decision
 
 let private init: Model = {
@@ -264,11 +314,7 @@ let private init: Model = {
     Choice = None
     AskedAt = Map.empty
     Editor = None
-    Cursor = 0
-    Snapshot = Persistence.Snapshot.Empty
-    Frame = None
-    Reading = None
-    Refreshing = false
+    Scrubber = Scrubber.Empty
     Resolved = None
     Quit = false
 }
@@ -277,9 +323,7 @@ let private init: Model = {
 // above. The index of the frame on screen is the cursor once its read has
 // landed
 let private showing (model: Model) : int option =
-    match model.Reading, model.Frame with
-    | None, Some _ -> Some model.Cursor
-    | _ -> None
+    Scrubber.Settled model.Scrubber |> Option.map (fun _ -> model.Scrubber.Cursor)
 
 // A prompt is asked only once every instant preceding it has been shown
 let private asking (model: Model) : Prompt option =
@@ -295,7 +339,7 @@ let private aiming (model: Model) : Aim option =
 // rotation order if the frame does not cover every candidate
 let private inSeatedOrder (model: Model) (aim: Aim) : Player list =
     let seated =
-        match model.Frame with
+        match model.Scrubber.Frame with
         | Some(Ok instant) ->
             instant.Players
             |> List.choose (fun seat -> aim.Candidates |> List.tryFind (fun c -> c.Name = seat.Name))
@@ -327,7 +371,7 @@ let private parked (model: Model) : string option =
 
 // The game is over once the final instant of a complete timeline has been shown
 let private gameOver (model: Model) : bool =
-    let snapshot = model.Snapshot
+    let snapshot = model.Scrubber.Snapshot
     snapshot.IsComplete
     && snapshot.Count > 0
     && showing model = Some(snapshot.Count - 1)
@@ -336,7 +380,7 @@ let private gameOver (model: Model) : bool =
 // follow the shown frame's order, which the store already emits seated
 let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
     let seating =
-        match model.Frame with
+        match model.Scrubber.Frame with
         | Some(Ok instant) -> Some(instant.Players |> List.map (fun player -> player.Name))
         | _ -> None
 
@@ -351,38 +395,23 @@ let private editorFor (model: Model) (prompt: Prompt) : Editor.Model =
 
 let private update (msg: Msg) (model: Model) : Model =
     match msg with
+    // The store meters ingestion to the pace, so following the newest instant
+    // one at a time, once the last has been read, is what unfolds the game at
+    // a watchable speed. No guard against moving past an open prompt is
+    // needed: the engine is suspended at the ask, so no instant past it exists
+    // yet
     | Tick ->
-        let model = { model with Refreshing = true }
+        let scrubber = Scrubber.Refresh model.Scrubber
 
-        // No guard against advancing past an open prompt is needed: the engine
-        // is suspended at the ask, so no instant past it exists yet
-        if model.Reading.IsSome then
-            model
-        elif model.Cursor < model.Snapshot.Count - 1 then
-            // The store meters ingestion to the pace, so chasing the newest
-            // instant is what unfolds the game at watchable speed
+        if scrubber.Reading.IsNone && scrubber.Cursor < scrubber.Snapshot.Count - 1 then
             {
                 model with
-                    Cursor = model.Cursor + 1
-                    Reading = Some(model.Cursor + 1)
+                    Scrubber = Scrubber.Move (scrubber.Cursor + 1) scrubber
             }
         else
-            model
+            { model with Scrubber = scrubber }
 
-    | Refreshed snapshot ->
-        let model' = { model with Snapshot = snapshot; Refreshing = false }
-
-        if snapshot.Count > 0 && model.Frame.IsNone && model.Reading.IsNone then
-            // The first instants arrived: fetch the cursor's frame
-            { model' with Reading = Some model.Cursor }
-        else
-            model'
-
-    | Loaded(index, result) ->
-        if index = model.Cursor then
-            { model with Reading = None; Frame = Some result }
-        else
-            { model with Reading = Some model.Cursor }
+    | Scrubbed msg -> { model with Scrubber = Scrubber.Update msg model.Scrubber }
 
     // A new question has no answer yet. The reset is load-bearing: two prompts
     // in a row answered identically must still each produce a Resolved change
@@ -467,13 +496,7 @@ let private update (msg: Msg) (model: Model) : Model =
         | _ -> model
 
 let private effects (before: Model) (after: Model) : Effect list = [
-    if after.Refreshing && not before.Refreshing then
-        RefreshSnapshot
-
-    if after.Reading <> before.Reading then
-        match after.Reading with
-        | Some index -> ReadFrame index
-        | None -> ()
+    yield! Scrubber.Effects before.Scrubber after.Scrubber |> List.map Scrub
 
     if after.Resolved <> before.Resolved then
         match after.Resolved with
@@ -488,8 +511,8 @@ let private viewKey (model: Model) =
     parked model,
     model.Choice,
     gameOver model,
-    model.Frame,
-    model.Snapshot.RoundOf model.Cursor
+    model.Scrubber.Frame,
+    model.Scrubber.Snapshot.RoundOf model.Scrubber.Cursor
 
 let private promptFooter (prompt: Prompt) : string =
     let bust =
@@ -528,11 +551,13 @@ let private view (game: string) (model: Model) : string =
     | Some editor when editor.Help -> Editor.RenderHelp()
     | Some editor -> Editor.Render editor
     | None ->
-        match model.Frame with
+        let scrubber = model.Scrubber
+
+        match scrubber.Frame with
         | None -> ""
-        | Some(Error error) -> RenderError game model.Snapshot model.Cursor error
+        | Some(Error error) -> RenderError game scrubber.Snapshot scrubber.Cursor error
         | Some(Ok instant) ->
-            let round = model.Snapshot.RoundOf model.Cursor
+            let round = scrubber.Snapshot.RoundOf scrubber.Cursor
             let prompting = parked model
             let aimedAt = aiming model |> Option.map (fun aim -> (chosen model aim).Name)
 
@@ -550,6 +575,33 @@ let private view (game: string) (model: Model) : string =
 
             RenderPlay round instant prompting aimedAt footer
 
+// What Sage made of a person once the game is over. Sage follows the game only
+// through its seat's questions, so it reads everyone by what they did up to the
+// last of them
+let private readOf (sage: Sage) (name: string) : string =
+    let model = sage.ModelOf name
+
+    let aiming =
+        model
+        |> Option.filter (fun model -> model.Aims > 0)
+        |> Option.map (fun model ->
+            let aiming, probability = List.head model.TargetingPosterior
+            $"aiming {aiming} (%.0f{probability * 100.0}%% sure, {model.Aims} aims)"
+        )
+
+    match model |> Option.filter (fun model -> model.Observations > 0), aiming with
+    | Some model, aiming ->
+        let strategy, probability = List.head model.StrategyPosterior
+
+        let read =
+            $"Sage read {name} as {strategy} (%.0f{probability * 100.0}%% sure, {model.Observations} decisions)"
+
+        match aiming with
+        | Some aiming -> $"{read}, {aiming}"
+        | None -> read
+    | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
+    | None, None -> $"Sage never saw {name} decide"
+
 /// Plays a game at a table on a host, returning what to say once the game is
 /// off the screen, since anything shown while the game is on screen is drawn
 /// over, and the seed it dealt, so that each app can say how to deal the game
@@ -565,13 +617,7 @@ let public Run
         | Ok seats -> seats
         | Error problem -> raise (ArgumentException problem)
 
-    let humanNames =
-        seats
-        |> List.choose (fun seat ->
-            match seat with
-            | Seat.Person name -> Some name
-            | _ -> None
-        )
+    let humanNames = peopleAt seats
 
     let sageSeated = seats |> List.contains Seat.Sage
 
@@ -593,71 +639,17 @@ let public Run
             | Seat.Bot name -> name, List.find (fst >> (=) name) Bots |> snd, Targeting.ChoosesRandomly
         )
 
-    // What Sage knows of everyone before the game: every game played here
-    // before, read before this game is kept. A timeline is read whole before it
-    // is studied, so that one that cannot be read, such as one written by an
-    // older version, is skipped rather than studied in part. Simulated games
-    // are written under the same root with whatever names and strategies were
-    // asked for, and games were played here before each bot kept its name, and
-    // either would blend into a bot's study under its name. So a game is
-    // studied only if its first instant, read before the rest, seats a Custom
-    // strategy and seats every bot it does as this game would: every game
-    // played here seats a person on a Custom strategy, and a simulated game
-    // that declares one stops at the first question it asks of that seat.
-    // Reading takes some 50 ms a game on disk, so a long history keeps the
-    // screen blank for seconds, and a line says why until the first frame draws
-    // over it
-    let studies (seated: Instant) : bool =
-        seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
-        && seated.Players
-           |> List.forall (fun player ->
-               Bots
-               |> List.forall (fun (name, strategy) ->
-                   player.Name <> name
-                   || (player.Strategy, player.Targeting) = (strategy, Targeting.ChoosesRandomly)
-               )
-           )
-
-    let! study =
+    let! sage = async {
         if sageSeated then
-            async {
-                let! games = host.Games
-
-                match games.Length with
-                | 0 -> ()
-                | 1 -> host.Show "Sage is reading the game played here before..."
-                | count -> host.Show $"Sage is reading the {count} games played here before..."
-
-                let! timelines =
-                    Async.Parallel(
-                        games
-                        |> List.map (fun game -> async {
-                            try
-                                match! host.Read game 0 with
-                                | Ok seated when studies seated ->
-                                    let! instants = host.ReadGame game
-                                    return Some(game, instants)
-                                | _ -> return None
-                            with _ ->
-                                return None
-                        }),
-                        maxDegreeOfParallelism = Environment.ProcessorCount
-                    )
-
-                return! StudyOf(Array.choose id timelines)
-            }
+            let! study = studyHere host
+            return Some(Sage(sageName, study = study))
         else
-            async.Return Study.Nothing
+            return None
+    }
 
     let game = Mvu.Host.NameNow()
 
-    use store =
-        new Persistence.TimelineStore(
-            host.Exists game,
-            host.Read game,
-            ingestDelayMilliseconds = int64 paceMs,
-            emitPlayersInSeatedOrder = true
-        )
+    use store = Scrubber.Open host game (Some paceMs) None
 
     // Instants written so far: the driver advances it, and the decider stamps
     // each prompt with it so the viewer can catch up before asking
@@ -669,12 +661,6 @@ let public Run
     // answering a prompt from the runtime loop never re-enters the engine
     // inline
     let replies = Channel.CreateUnbounded<Decision>()
-
-    let sage =
-        if sageSeated then
-            Some(Sage(sageName, study = study))
-        else
-            None
 
     let decider (dispatch: Msg -> unit) : Strategy.Decider =
         Strategy.Decider.Default
@@ -721,7 +707,7 @@ let public Run
 
                 match! replies.Reader.ReadAsync().AsTask() |> Async.AwaitTask with
                 | Answered decision -> return decision
-                | Forked splice -> return raise (Editor.EditException splice)
+                | Forked splice -> return raise (EditException splice)
                 | Quitting -> return raise (QuitException())
                 | decision -> return invalidOp $"answered a hit-or-stand ask with {decision}"
             })
@@ -764,7 +750,7 @@ let public Run
                     )
             with
             | :? QuitException -> dispatch Quitted
-            | :? Editor.EditException as edit ->
+            | :? EditException as edit ->
                 let fork = Editor.Fork random decide (List.rev drained) edit.Splice
                 return! drain fork
         }
@@ -777,18 +763,7 @@ let public Run
         fun effect ->
             match effect with
             | Resolve decision -> replies.Writer.TryWrite decision |> ignore
-            | RefreshSnapshot ->
-                async {
-                    let! snapshot = store.Snapshot
-                    dispatch (Refreshed snapshot)
-                }
-                |> Async.Start
-            | ReadFrame index ->
-                async {
-                    let! result = store.Read index
-                    dispatch (Loaded(index, result))
-                }
-                |> Async.Start
+            | Scrub effect -> Scrubber.Execute store (Scrubbed >> dispatch) effect
 
     let! _, driver =
         Mvu.run host {
@@ -806,36 +781,10 @@ let public Run
 
     do! driver |> Async.AwaitTask
 
-    // Sage follows the game only through its seat's questions, so it reads
-    // everyone by what they did up to the last of them
-    let said = [
+    let said =
         match sage with
-        | None -> ()
-        | Some sage ->
-            for name in humanNames do
-                let model = sage.ModelOf name
-
-                let aiming =
-                    model
-                    |> Option.filter (fun model -> model.Aims > 0)
-                    |> Option.map (fun model ->
-                        let aiming, probability = List.head model.TargetingPosterior
-                        $"aiming {aiming} (%.0f{probability * 100.0}%% sure, {model.Aims} aims)"
-                    )
-
-                match model |> Option.filter (fun model -> model.Observations > 0), aiming with
-                | Some model, aiming ->
-                    let strategy, probability = List.head model.StrategyPosterior
-
-                    let read =
-                        $"Sage read {name} as {strategy} (%.0f{probability * 100.0}%% sure, {model.Observations} decisions)"
-
-                    match aiming with
-                    | Some aiming -> $"{read}, {aiming}"
-                    | None -> read
-                | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
-                | None, None -> $"Sage never saw {name} decide"
-    ]
+        | Some sage -> humanNames |> List.map (readOf sage)
+        | None -> []
 
     return said, seed
 }
