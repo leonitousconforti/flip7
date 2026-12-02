@@ -1,4 +1,86 @@
 # Changelog
+## 0.3.5 (2026-12-02)
+
+### Features
+
+#### Build against FSharp.Core 11
+
+The package builds against FSharp.Core 11.0.101, the first F# 11 release with
+`Async.Await`, rather than 10.0.100, so projects that use it need FSharp.Core
+11 or later.
+
+Tasks are awaited with `Async.Await`, which raises a failed task's own
+exception rather than wrapping it in an `AggregateException`, so a game the
+terminal or the web app cannot read or write reports what went wrong rather
+than "One or more errors occurred".
+
+#### Delete games
+
+`flip7 delete` lists the games recorded under `timelines/`, or another directory
+given, each with who was seated at it, to delete any of them for good: Space
+picks a game, `a` picks them all, and Enter deletes those picked, or the one
+highlighted when none are, once `y` confirms it.
+
+#### Keep games a file at a time through the host
+
+`Mvu.Host` reads and writes the files an instant is kept in, rather than
+instants: `Read` reads a `Persistence.InstantFile` of an instant of a game, its
+event, deck, discards or a player's, or `None` when it is not kept, and `Write`
+keeps one. Reading from a game that is not kept at all is an error. `Exists`,
+`Keep` and `ReadGame` are gone: the apps read and keep games through the
+`Persistence` functions over the host's `Read` and `Write`.
+
+The `Persistence` functions take those readers and writers, a
+`Persistence.InstantFileReader` and a `Persistence.InstantFileWriter`, rather
+than directories, and `ExistsAsync` says whether an instant is kept. An
+instant's event is written last, so once it can be read the whole instant can.
+`TimelineStore` takes a reader in place of a directory. The library no longer
+reads or writes directories itself.
+
+Each app keeps its games in a module of its own. The terminal app's
+`ConsolePersistence` keeps them on disk as before, staging each file and
+renaming it into place, so the `.staging` directory is gone. The web app's
+`BrowserPersistence` keeps each file as a record of its own in IndexedDB,
+under its game's name, its instant's index and its name, so
+`Persistence.Json` is removed, and the web app drops the games it kept before.
+
+#### Open a menu
+
+`flip7` with no subcommand, and the web app's page, open a menu to play,
+simulate or replay a game, run inference on games kept, or delete some.
+
+- Play and simulate start with a table to seat: type a person's name into a
+  seat or seat Sage, a bot or nobody there to play, and name each player and
+  pick how they play and aim to simulate.
+- Replay lists the games kept, newest first, with who was seated at each, read
+  off its first instant. Quitting a replay comes back to the list.
+- Run inference and delete games open the views `flip7 inference` and
+  `flip7 delete` open, and quitting them comes back to the menu.
+- The web app's page only opens the menu: its address no longer plays,
+  simulates, replays or deletes games, nor takes any parameters.
+- `Play.Run` takes a table of `Play.Seat`s, which `Play.Lineup` deals from names
+  and a seed as the command line does, and `Play.Check` and `Simulate.Check`
+  check a table before it is played.
+
+#### Run inference on recorded games
+
+`flip7 inference` lists the games recorded under `timelines/`, or another
+directory given, with who was seated at each, to pick some and read how
+everyone plays in them. Below the list are the stats of the games picked: rounds
+a game, and each player's games, wins, win rate, points, flip7s, busts and
+decisions. Enter studies the games as Sage studies the games before its own and
+shows each player's three likeliest strategies and targetings beside what they
+were seated declaring. `Play.StudyOf` studies games as Sage does.
+
+#### Tidy the library
+
+- `Persistence.TimelineStore.Snapshot` answers a `Persistence.Snapshot` of the
+  store's `Count`, `IsComplete` and `RoundEnds`, which finds rounds with its
+  `RoundOf`, `NextRoundEnded` and `PrevRoundEnded`. The store's static
+  functions of those names, and its `Count`, `IsComplete` and `RoundEnds`, are
+  removed.
+- `Card.All` lists every card once.
+
 ## 0.3.4 (2026-12-01)
 
 ### Features
