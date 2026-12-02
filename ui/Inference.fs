@@ -326,8 +326,11 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 |> List.map (fun game -> async {
                     let! stats = async {
                         try
-                            let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
-                            return Ok(List.fold TimelineStats.Update TimelineStats.Empty instants)
+                            match! Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync with
+                            // Inference leaves out a game with no instant kept,
+                            // and so do the stats
+                            | [] -> return Error "no instant of it is kept"
+                            | instants -> return Ok(List.fold TimelineStats.Update TimelineStats.Empty instants)
                         with error ->
                             return Error error.Message
                     }
