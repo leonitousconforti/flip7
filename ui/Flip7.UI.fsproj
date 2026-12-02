@@ -16,19 +16,19 @@
     <Compile Include="components/Games.fs" />
     <Compile Include="components/Scrubber.fs" />
     <Compile Include="components/Players.fs" />
+    <Compile Include="components/Editor.fs" />
 
     <Compile Include="shared/Stats.fs" />
 
     <Compile Include="screens/Layout.fs" />
     <Compile Include="screens/ReplayScreen.fs" />
     <Compile Include="screens/PlayScreen.fs" />
+    <Compile Include="screens/EditorScreen.fs" />
     <Compile Include="screens/DeleteScreen.fs" />
     <Compile Include="screens/InferenceScreen.fs" />
     <Compile Include="screens/MenuScreen.fs" />
     <Compile Include="screens/ReplayListScreen.fs" />
     <Compile Include="screens/SeatingScreen.fs" />
-
-    <Compile Include="shared/Editor.fs" />
 
     <Compile Include="Replay.fs" />
     <Compile Include="ReplayList.fs" />
