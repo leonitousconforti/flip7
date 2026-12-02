@@ -27,13 +27,13 @@ type public Host = {
     Listen: (Key -> unit) -> IDisposable
     /// The names of the games kept, in the order they were played
     Games: Async<string list>
-    /// Whether the instant at an index of a game is kept yet. An instant is
-    /// kept whole or not at all
-    Exists: string -> int -> Async<bool>
-    /// Reads the instant at an index of a game
-    Read: string -> int -> Async<Result<Instant, exn>>
-    /// Keeps the instants of a game from an index on as they pass through
-    Keep: string -> int -> Timeline -> Timeline
+    /// Reads a file of the instant at an index of a game, or None when it is
+    /// not kept. A read finds all of what was written last or none of it, and
+    /// a game that is not kept at all is an error
+    Read: string -> int -> Persistence.InstantFileReader
+    /// Keeps a file of the instant at an index of a game, in place of what it
+    /// held
+    Write: string -> int -> Persistence.InstantFileWriter
     /// Forgets a game: every instant of it kept so far
     Delete: string -> Async<unit>
 } with
@@ -44,20 +44,6 @@ type public Host = {
 
     /// The name of a game started now
     static member NameNow() : string = DateTime.Now.ToString Host.NameFormat
-
-    /// Reads every instant of a game kept so far, in order, one after another.
-    /// An instant that cannot be read raises its error
-    member host.ReadGame(game: string) : Async<Instant list> =
-        let rec readFrom (index: int) (read: Instant list) : Async<Instant list> = async {
-            match! host.Exists game index with
-            | false -> return List.rev read
-            | true ->
-                match! host.Read game index with
-                | Ok instant -> return! readFrom (index + 1) (instant :: read)
-                | Error error -> return raise error
-        }
-
-        readFrom 0 []
 
 /// A host's Listen over a pump that reads keys for the life of the process,
 /// since a read of the next key cannot be cancelled: the pump starts once a
@@ -156,9 +142,9 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
     )
     |> fun loop -> loop.Error.Add(fun error -> finished.TrySetException error |> ignore)
 
-    let! model = finished.Task |> Async.AwaitTask
+    let! model = finished.Task |> Async.Await
 
     // Set before the first message was processed, so certainly set by now
-    let! subscription = subscription.Task |> Async.AwaitTask
+    let! subscription = subscription.Task |> Async.Await
     return model, subscription
 }

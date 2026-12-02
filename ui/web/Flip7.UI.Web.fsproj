@@ -15,13 +15,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="BrowserBindings.fs" />
+    <Compile Include="BrowserDisplay.fs" />
+    <Compile Include="BrowserPersistence.fs" />
     <Compile Include="BrowserHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
-    <ProjectReference Include="..\web-interop\Flip7.UI.Web.Interop.csproj" />
   </ItemGroup>
 
   <ItemGroup>

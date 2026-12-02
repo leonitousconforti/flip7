@@ -1,6 +1,8 @@
 module PersistenceTests
 
 open System
+open System.Collections.Concurrent
+open System.Collections.Generic
 open System.Diagnostics
 open System.IO
 open System.Threading
@@ -9,17 +11,43 @@ open Xunit
 open Flip7
 open Support
 
-let private inTempDirectory (test: string -> unit) : unit =
-    let directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString())
+// A game kept in memory, as a host keeps one: the text of each file of each
+// instant, under the instant's index and the file. An instant's files are
+// written at once, so they are kept in a concurrent dictionary
+type private Kept() =
+    let files = ConcurrentDictionary<int * Persistence.InstantFile, string>()
 
-    try
-        test directory
-    finally
-        if Directory.Exists directory then
-            Directory.Delete(directory, true)
+    member _.Read (index: int) (file: Persistence.InstantFile) : Async<string option> = async {
+        match files.TryGetValue((index, file)) with
+        | true, text -> return Some text
+        | false, _ -> return None
+    }
 
-// Drains a writer over the instants, as the terminal app drains a game to
-// disk, so that every instant is on disk once it returns
+    member _.Write (index: int) (file: Persistence.InstantFile) (text: string) : Async<unit> = async {
+        files[(index, file)] <- text
+    }
+
+    // The indices of the instants kept whole so far, ascending: an instant's
+    // event is written last
+    member _.Instants: int list =
+        files.Keys
+        |> Seq.choose (fun (index, file) ->
+            if file = Persistence.InstantFile.Event then
+                Some index
+            else
+                None
+        )
+        |> Seq.sort
+        |> List.ofSeq
+
+    // Forgets every file of the instant at an index
+    member _.Forget(index: int) : unit =
+        for key in files.Keys do
+            if fst key = index then
+                (files :> IDictionary<_, _>).Remove key |> ignore
+
+// Drains a writer over the instants, as the apps drain a game into their host,
+// so that every instant is kept once it returns
 let private writeAll (writer: Timeline -> Timeline) (instants: Instant list) : unit =
     instants
     |> AsyncSeq.ofSeq
@@ -27,22 +55,11 @@ let private writeAll (writer: Timeline -> Timeline) (instants: Instant list) : u
     |> AsyncSeq.iter ignore
     |> Async.RunSynchronously
 
-// Everything a reader finds in the directory, in order
-let private readBack (directory: string) : Instant list =
-    Persistence.ReadTimeline directory |> played
+// Everything a reader finds kept, in order
+let private readBack (kept: Kept) : Instant list =
+    Persistence.ReadTimeline kept.Read |> played
 
-// The indices of the instant directories written so far, ascending
-let private instantDirectories (directory: string) : int list =
-    Directory.GetDirectories directory
-    |> Seq.choose (fun path ->
-        match Int32.TryParse(Path.GetFileName path) with
-        | true, index -> Some index
-        | false, _ -> None
-    )
-    |> Seq.sort
-    |> List.ofSeq
-
-// Two seats play a game short enough to write to disk in a moment, but long
+// Two seats play a game short enough to keep in a moment, but long
 // enough to rotate the seats and span several rounds
 let private twoSeats: Lineup = [
     "Alice", Strategy.Random, Targeting.ChoosesRandomly
@@ -55,115 +72,130 @@ let private gameOf (seed: int) : Timeline =
 // ---- instants ----
 
 [<Fact>]
-let ``an instant written to a directory reads back identically`` () =
-    inTempDirectory (fun directory ->
-        // Each field the files hold, with strategies and targetings that take
-        // arguments and that do not, a targeting that takes sides twice over
-        // names written with escapes, a hand of each kind of card, an empty
-        // hand, a firm score of zero and two partly filled decks
-        let instant = {
-            Event = Drew("Alice", ValueCard Card.Seven)
-            Players = [
-                Player.Make(
-                    "Alice",
-                    Strategy.HitUntilScore 45u,
-                    100u,
-                    [ ValueCard Card.Seven; ModifierCard Card.Double ]
+let ``an instant written reads back identically`` () =
+    let kept = Kept()
+
+    // Each field the files hold, with strategies and targetings that take
+    // arguments and that do not, a targeting that takes sides twice over
+    // names written with escapes, a hand of each kind of card, an empty
+    // hand, a firm score of zero and two partly filled decks
+    let instant = {
+        Event = Drew("Alice", ValueCard Card.Seven)
+        Players = [
+            Player.Make("Alice", Strategy.HitUntilScore 45u, 100u, [ ValueCard Card.Seven; ModifierCard Card.Double ])
+            Player.Make(
+                "Bob",
+                Strategy.RandomWithProbability 0.25,
+                55u,
+                [],
+                Targeting.TakesSides(
+                    Some "Ann \"Bob\" \\ for",
+                    Some "",
+                    Targeting.TakesSides(None, Some "Carol", Targeting.PlaysSpitefully)
                 )
-                Player.Make(
-                    "Bob",
-                    Strategy.RandomWithProbability 0.25,
-                    55u,
-                    [],
-                    Targeting.TakesSides(
-                        Some "Ann \"Bob\" \\ for",
-                        Some "",
-                        Targeting.TakesSides(None, Some "Carol", Targeting.PlaysSpitefully)
-                    )
-                )
-                Player.Make(
-                    "Carol",
-                    Strategy.AlwaysStands,
-                    0u,
-                    [ ActionCard Card.SecondChance ],
-                    Targeting.ChoosesExternally "Sage"
-                )
-            ]
-            Deck = Deck.Full |> Map.add (ValueCard Card.Seven) 3u
-            Discards = deckOf [ ValueCard Card.Twelve; ValueCard Card.Twelve ]
+            )
+            Player.Make(
+                "Carol",
+                Strategy.AlwaysStands,
+                0u,
+                [ ActionCard Card.SecondChance ],
+                Targeting.ChoosesExternally "Sage"
+            )
+        ]
+        Deck = Deck.Full |> Map.add (ValueCard Card.Seven) 3u
+        Discards = deckOf [ ValueCard Card.Twelve; ValueCard Card.Twelve ]
+    }
+
+    let written =
+        Persistence.WriteInstantAsync (kept.Write 0) instant |> Async.RunSynchronously
+
+    Assert.Equal(instant, written)
+    Assert.Equal(Ok instant, Persistence.ReadInstantAsync(kept.Read 0) |> Async.RunSynchronously)
+
+[<Fact>]
+let ``an instant's event is written once the rest of it is`` () =
+    let instant = gameOf 42 |> played |> List.item 3
+
+    // Each write starts the moment it is asked for, as the page's do, and
+    // notes when it starts and, a moment later, when it ends
+    let log = ConcurrentQueue<string>()
+
+    let write (file: Persistence.InstantFile) (_: string) : Async<unit> =
+        log.Enqueue $"start {file.Name}"
+
+        async {
+            do! Async.Sleep 5
+            log.Enqueue $"end {file.Name}"
         }
 
-        let written =
-            Persistence.WriteInstantAsync directory instant |> Async.RunSynchronously
+    Persistence.WriteInstantAsync write instant |> Async.RunSynchronously |> ignore
 
-        Assert.Equal(instant, written)
-        Assert.Equal(Ok instant, Persistence.ReadInstantAsync directory |> Async.RunSynchronously)
-    )
+    // Its deck, discards and players have all started and ended by the time
+    // its event starts, so a reader that finds the event finds the rest
+    let writes = List.ofSeq log
+    Assert.Equal(2 * (3 + instant.Players.Length), writes.Length)
+    Assert.Equal<string list>([ "start event.txt"; "end event.txt" ], List.skip (writes.Length - 2) writes)
 
 // ---- timelines ----
 
 [<Fact>]
-let ``an eager write has every instant on disk before it yields the first, and enumerating it again writes nothing more``
+let ``an eager write has every instant kept before it yields the first, and enumerating it again writes nothing more``
     ()
     =
-    inTempDirectory (fun directory ->
-        // The whole game rather than a few instants, because this read-back is
-        // where the hands of a real game are shown to survive the files
-        let game = gameOf 42 |> played
+    let kept = Kept()
 
-        // How many instants the writer has taken from the game
-        let pulls = ref 0
+    // The whole game rather than a few instants, because this read-back is
+    // where the hands of a real game are shown to survive the files
+    let game = gameOf 42 |> played
 
-        let source = asyncSeq {
-            for instant in game do
-                pulls.Value <- pulls.Value + 1
-                yield instant
-        }
+    // How many instants the writer has taken from the game
+    let pulls = ref 0
 
-        let eager = Persistence.WriteTimelineEager directory source
+    let source = asyncSeq {
+        for instant in game do
+            pulls.Value <- pulls.Value + 1
+            yield instant
+    }
 
-        let yielded, onDiskAtEachYield =
-            eager
-            |> AsyncSeq.map (fun instant -> instant, (instantDirectories directory).Length)
-            |> played
-            |> List.unzip
+    let eager = Persistence.WriteTimelineEager kept.Write source
 
-        let yieldedAgain = played eager
+    let yielded, keptAtEachYield =
+        eager
+        |> AsyncSeq.map (fun instant -> instant, kept.Instants.Length)
+        |> played
+        |> List.unzip
 
-        Assert.Equal<int list>(List.replicate game.Length game.Length, onDiskAtEachYield)
-        Assert.Equal<Instant list>(game, yielded)
-        Assert.Equal<Instant list>(game, yieldedAgain)
-        // Each instant is written as it is pulled, so a second pass that
-        // pulled the game again would write it all again
-        Assert.Equal(game.Length, pulls.Value)
-        Assert.Equal<Instant list>(game, readBack directory)
-    )
+    let yieldedAgain = played eager
+
+    Assert.Equal<int list>(List.replicate game.Length game.Length, keptAtEachYield)
+    Assert.Equal<Instant list>(game, yielded)
+    Assert.Equal<Instant list>(game, yieldedAgain)
+    // Each instant is written as it is pulled, so a second pass that
+    // pulled the game again would write it all again
+    Assert.Equal(game.Length, pulls.Value)
+    Assert.Equal<Instant list>(game, readBack kept)
 
 [<Fact>]
 let ``a continuation appends to a persisted timeline, and a write that crashed is not read back`` () =
-    inTempDirectory (fun directory ->
-        // Ten instants put the continuation in directory 10, which sorts
-        // between 1 and 2 by name, so reading it back in order means reading
-        // the directories in numeric order
-        let first = gameOf 7 |> AsyncSeq.truncate 10 |> played
-        writeAll (Persistence.WriteTimelineLazy directory) first
+    let kept = Kept()
+    let first = gameOf 7 |> AsyncSeq.truncate 10 |> played
+    writeAll (Persistence.WriteTimelineLazy kept.Write) first
 
-        // An edit fork appends behind the instants already on disk
-        let edited = { List.last first with Event = Edited "Alice" }
-        writeAll (Persistence.WriteTimelineLazyFrom directory first.Length) [ edited ]
+    // An edit fork appends behind the instants already kept
+    let edited = { List.last first with Event = Edited "Alice" }
+    writeAll (Persistence.WriteTimelineLazyFrom kept.Write first.Length) [ edited ]
 
-        // A writer stages each instant in .staging and renames it once it is
-        // whole, so a crash part way through leaves a half-written instant there
-        let staging = Directory.CreateDirectory(Path.Join(directory, ".staging"))
-        File.WriteAllText(Path.Join(staging.FullName, "player5.txt"), "Alice")
+    // A writer writes an instant's event once the rest of it is written, so a
+    // crash part way through leaves an instant with no event
+    kept.Write 11 (Persistence.InstantFile.Player 0u) "Alice"
+    |> Async.RunSynchronously
 
-        Assert.Equal<int list>([ 0..10 ], instantDirectories directory)
-        Assert.Equal<Instant list>(first @ [ edited ], readBack directory)
-    )
+    Assert.Equal<int list>([ 0..10 ], kept.Instants)
+    Assert.Equal<Instant list>(first @ [ edited ], readBack kept)
 
 // ---- TimelineStore ----
 
-// How long a store may take to answer, or to catch up with the disk, before
+// How long a store may take to answer, or to catch up with what is kept, before
 // the test gives up on it: an agent that died or stopped ingesting would
 // otherwise hang the test rather than fail it
 let private patience = TimeSpan.FromSeconds 5.0
@@ -194,131 +226,126 @@ let private awaitSnapshot
 
 [<Fact>]
 let ``a store over a written game knows every instant, where each round ends, and that the game is over`` () =
-    inTempDirectory (fun directory ->
-        let game = gameOf 42 |> played
-        writeAll (Persistence.WriteTimelineLazy directory) game
+    let kept = Kept()
+    let game = gameOf 42 |> played
+    writeAll (Persistence.WriteTimelineLazy kept.Write) game
 
-        // A cache of two instants is small enough that the reads below miss
-        // it, evict from it and hit it in turn
-        use store =
-            new Persistence.TimelineStore(
-                directory,
-                ingestDelayMilliseconds = 0L,
-                cacheCapacity = 2,
-                emitPlayersInSeatedOrder = true
-            )
-
-        let snapshot = awaitSnapshot store _.IsComplete
-
-        let roundEndedAt =
-            game
-            |> List.indexed
-            |> List.filter (fun (_, instant) -> instant.Event.IsRoundEnded)
-            |> List.map fst
-
-        Assert.Equal(game.Length, snapshot.Count)
-        Assert.Equal<int list>(roundEndedAt, snapshot.RoundEnds)
-
-        // An instant is stored with the next player to act first, and the
-        // store hands it out with everyone in the order the TableSeated
-        // instant seated them instead
-        let seating = game.Head.Players |> List.map _.Name
-
-        let seated (instant: Instant) : Instant = {
-            instant with
-                Players =
-                    instant.Players
-                    |> List.sortBy (fun player -> List.findIndex ((=) player.Name) seating)
-        }
-
-        // Ingestion leaves the last two instants in the cache. With room for
-        // two, the second read of 5 comes straight after 1 and is served from
-        // the cache, while 0, 30 and the newest instant have been evicted by
-        // the time each is read, so they come from disk
-        let reads = [ 0; 5; 1; 5; 30; 0; game.Length - 1 ]
-
-        Assert.True(
-            reads |> List.exists (fun index -> game[index] <> seated game[index]),
-            "every instant read was stored in seated order, so the seating is never applied: pick other indices"
+    // A cache of two instants is small enough that the reads below miss
+    // it, evict from it and hit it in turn
+    use store =
+        new Persistence.TimelineStore(
+            kept.Read,
+            ingestDelayMilliseconds = 0L,
+            cacheCapacity = 2,
+            emitPlayersInSeatedOrder = true
         )
 
-        Assert.Equal<Result<Instant, exn> list>(
-            reads |> List.map (fun index -> Ok(seated game[index])),
-            reads |> List.map (store.Read >> answered)
-        )
+    let snapshot = awaitSnapshot store _.IsComplete
 
-        // The newest instant is at Length - 1, so there is no directory at Length
-        match answered (store.Read game.Length) with
-        | Ok instant -> failwith $"read {instant.Event} past the end of the game"
-        | Error error ->
-            Assert.IsType<DirectoryNotFoundException>(error) |> ignore
-            Assert.Contains(Path.Join(directory, string game.Length), error.Message)
+    let roundEndedAt =
+        game
+        |> List.indexed
+        |> List.filter (fun (_, instant) -> instant.Event.IsRoundEnded)
+        |> List.map fst
 
-        // A read that fails must not take the agent down with it, or every
-        // later question would go unanswered
-        Assert.Equal(snapshot, answered store.Snapshot)
+    Assert.Equal(game.Length, snapshot.Count)
+    Assert.Equal<int list>(roundEndedAt, snapshot.RoundEnds)
+
+    // An instant is stored with the next player to act first, and the
+    // store hands it out with everyone in the order the TableSeated
+    // instant seated them instead
+    let seating = game.Head.Players |> List.map _.Name
+
+    let seated (instant: Instant) : Instant = {
+        instant with
+            Players =
+                instant.Players
+                |> List.sortBy (fun player -> List.findIndex ((=) player.Name) seating)
+    }
+
+    // Ingestion leaves the last two instants in the cache. With room for
+    // two, the second read of 5 comes straight after 1 and is served from
+    // the cache, while 0, 30 and the newest instant have been evicted by
+    // the time each is read, so they are read again
+    let reads = [ 0; 5; 1; 5; 30; 0; game.Length - 1 ]
+
+    Assert.True(
+        reads |> List.exists (fun index -> game[index] <> seated game[index]),
+        "every instant read was stored in seated order, so the seating is never applied: pick other indices"
     )
+
+    Assert.Equal<Result<Instant, exn> list>(
+        reads |> List.map (fun index -> Ok(seated game[index])),
+        reads |> List.map (store.Read >> answered)
+    )
+
+    // The newest instant is at Length - 1, so nothing is kept at Length
+    match answered (store.Read game.Length) with
+    | Ok instant -> failwith $"read {instant.Event} past the end of the game"
+    | Error error -> Assert.IsType<FileNotFoundException>(error) |> ignore
+
+    // A read that fails must not take the agent down with it, or every
+    // later question would go unanswered
+    Assert.Equal(snapshot, answered store.Snapshot)
 
 [<Fact>]
 let ``a store tails a timeline that is still being written`` () =
-    inTempDirectory (fun directory ->
-        let game = gameOf 42 |> played
+    let kept = Kept()
+    let game = gameOf 42 |> played
 
-        // As in the terminal app, the store opens before the writer has made
-        // the directory, and the writer goes one instant at a time
-        use store = new Persistence.TimelineStore(directory, ingestDelayMilliseconds = 0L)
+    // As in the apps, the store opens before anything of the game is
+    // kept, and the writer goes one instant at a time
+    use store = new Persistence.TimelineStore(kept.Read, ingestDelayMilliseconds = 0L)
 
-        let afterEachWrite =
-            Persistence.WriteTimelineLazy directory (AsyncSeq.ofSeq game)
-            |> AsyncSeq.mapi (fun index _ ->
-                let snapshot = awaitSnapshot store (fun snapshot -> int64 snapshot.Count > index)
-                snapshot.Count, snapshot.IsComplete
-            )
-            |> played
+    let afterEachWrite =
+        Persistence.WriteTimelineLazy kept.Write (AsyncSeq.ofSeq game)
+        |> AsyncSeq.mapi (fun index _ ->
+            let snapshot = awaitSnapshot store (fun snapshot -> int64 snapshot.Count > index)
+            snapshot.Count, snapshot.IsComplete
+        )
+        |> played
 
-        // The game is over only at its last instant, the RoundEnded that ends
-        // it, and every RoundEnded before that one leaves the game open
-        let expected = [ for count in 1 .. game.Length -> count, (count = game.Length) ]
+    // The game is over only at its last instant, the RoundEnded that ends
+    // it, and every RoundEnded before that one leaves the game open
+    let expected = [ for count in 1 .. game.Length -> count, (count = game.Length) ]
 
-        Assert.Equal<(int * bool) list>(expected, afterEachWrite)
-    )
+    Assert.Equal<(int * bool) list>(expected, afterEachWrite)
 
 [<Fact>]
 let ``a store that reads an instant before ingesting it still caches the instants it used most recently`` () =
-    inTempDirectory (fun directory ->
-        let game = gameOf 42 |> AsyncSeq.truncate 3 |> played
+    let kept = Kept()
+    let game = gameOf 42 |> AsyncSeq.truncate 3 |> played
 
-        // Instant 0 is written last, so the store cannot ingest anything until
-        // it has read instant 1 from disk, and ingesting then remembers
-        // instant 1 a second time
-        writeAll (Persistence.WriteTimelineLazyFrom directory 1) game.Tail
+    // Instant 0 is written last, so the store cannot ingest anything until
+    // it has read instant 1, and ingesting then remembers instant 1 a
+    // second time
+    writeAll (Persistence.WriteTimelineLazyFrom kept.Write 1) game.Tail
 
-        use store =
-            new Persistence.TimelineStore(directory, ingestDelayMilliseconds = 0L, cacheCapacity = 2)
+    use store =
+        new Persistence.TimelineStore(kept.Read, ingestDelayMilliseconds = 0L, cacheCapacity = 2)
 
-        Assert.Equal(Ok game[1], answered (store.Read 1))
+    Assert.Equal(Ok game[1], answered (store.Read 1))
 
-        writeAll (Persistence.WriteTimelineLazyFrom directory 0) [ game.Head ]
-        awaitSnapshot store (fun snapshot -> snapshot.Count = game.Length) |> ignore
+    writeAll (Persistence.WriteTimelineLazyFrom kept.Write 0) [ game.Head ]
+    awaitSnapshot store (fun snapshot -> snapshot.Count = game.Length) |> ignore
 
-        // With the instants gone from disk, only the cache can answer.
-        // Ingesting 1 again made it more recently used than 0, so ingesting 2
-        // evicted 0 rather than 1
-        for index in 0..2 do
-            Directory.Delete(Path.Join(directory, string index), true)
+    // With the instants forgotten, only the cache can answer. Ingesting 1
+    // again made it more recently used than 0, so ingesting 2 evicted 0
+    // rather than 1
+    for index in 0..2 do
+        kept.Forget index
 
-        Assert.Equal<Result<Instant, exn> list>(
-            [ Ok game[1]; Ok game[2] ],
-            [ answered (store.Read 1); answered (store.Read 2) ]
-        )
-
-        match answered (store.Read 0) with
-        | Ok instant -> failwith $"read {instant.Event} from a cache that should have evicted it"
-        | Error error -> Assert.IsType<DirectoryNotFoundException>(error) |> ignore
+    Assert.Equal<Result<Instant, exn> list>(
+        [ Ok game[1]; Ok game[2] ],
+        [ answered (store.Read 1); answered (store.Read 2) ]
     )
 
+    match answered (store.Read 0) with
+    | Ok instant -> failwith $"read {instant.Event} from a cache that should have evicted it"
+    | Error error -> Assert.IsType<FileNotFoundException>(error) |> ignore
+
 [<Fact>]
-let ``a store over functions that throw asks again whether an instant exists and reports one it cannot read`` () =
+let ``a store over storage that throws asks again whether an instant exists and reports one it cannot read`` () =
     let game = gameOf 42 |> played
 
     let roundEndedAt =
@@ -327,27 +354,29 @@ let ``a store over functions that throw asks again whether an instant exists and
         |> List.filter (fun (_, instant) -> instant.Event.IsRoundEnded)
         |> List.map fst
 
+    let kept = Kept()
+    writeAll (Persistence.WriteTimelineLazy kept.Write) game
+
     // Asked whether the first round's end exists, the storage throws once,
     // and reading the instant after the opening one always throws
     let hasThrown = ref false
 
-    let exists (index: int) : Async<bool> = async {
-        if index = roundEndedAt.Head && not hasThrown.Value then
+    let readFile (index: int) (file: Persistence.InstantFile) : Async<string option> = async {
+        if
+            index = roundEndedAt.Head
+            && file = Persistence.InstantFile.Event
+            && not hasThrown.Value
+        then
             hasThrown.Value <- true
             failwith "the storage went away"
 
-        return index < game.Length
-    }
-
-    let read (index: int) : Async<Result<Instant, exn>> = async {
-        if index = 1 then
+        if index = 1 && file <> Persistence.InstantFile.Event then
             failwith "a torn instant"
 
-        return Ok game[index]
+        return! kept.Read index file
     }
 
-    use store =
-        new Persistence.TimelineStore(exists, read, ingestDelayMilliseconds = 0L)
+    use store = new Persistence.TimelineStore(readFile, ingestDelayMilliseconds = 0L)
 
     // Had the store skipped the first round's end as unreadable rather than
     // asking again, it would be missing from the round ends

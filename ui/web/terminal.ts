@@ -3,9 +3,9 @@
 // macOS or Linux terminal, leaving Ctrl, Cmd and Alt shortcuts and Tab to the
 // browser.
 
-import { Terminal } from "@xterm/xterm";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
 
 const cols = 80;
 const rows = 24;

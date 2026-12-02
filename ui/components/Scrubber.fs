@@ -55,7 +55,6 @@ let public Open
     (cacheCapacity: int option)
     : Persistence.TimelineStore =
     new Persistence.TimelineStore(
-        host.Exists game,
         host.Read game,
         ?ingestDelayMilliseconds = Option.map int64 pace,
         ?cacheCapacity = cacheCapacity,

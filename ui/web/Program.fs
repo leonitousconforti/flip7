@@ -1,8 +1,8 @@
 module Program
 
 // What is said once the menu is off the screen, wrapped to fit the page
-let private say (lines: string list) : unit =
-    lines |> List.collect wrapped |> String.concat "\n" |> BrowserHost.host.Show
+let private say (host: Mvu.Host) (lines: string list) : unit =
+    lines |> List.collect wrapped |> String.concat "\n" |> host.Show
 
 [<EntryPoint>]
 let main _ =
@@ -11,12 +11,15 @@ let main _ =
     System.Threading.ThreadPool.SetMinThreads(threads, threads) |> ignore
     System.Threading.ThreadPool.SetMaxThreads(threads, threads) |> ignore
 
+    let host = BrowserHost.host
+    let say' = say host
+
     async {
         try
-            do! Main.Run BrowserHost.host
-            say [ "Reload the page to open the menu again." ]
+            do! Main.Run host
+            say' [ "Reload the page to open the menu again." ]
         with error ->
-            say [ error.Message ]
+            say' [ error.Message ]
     }
     |> Async.Start
 

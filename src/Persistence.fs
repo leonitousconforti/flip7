@@ -10,24 +10,71 @@ module public Persistence =
 
     open FSharp.Control
 
-    let public WriteInstantAsync (directory: string) (instant: Instant) : Async<Instant> = async {
-        let path = Directory.CreateDirectory directory
-        let toDirectory = fun file -> Path.Join(path.FullName, file)
-        let write (file: string) (lines: string seq) : Async<unit> =
-            File.WriteAllLinesAsync(toDirectory file, lines) |> Async.AwaitTask
+    /// <summary>
+    /// A file an instant is kept in: its event, its deck, its discards, or one
+    /// of its players, by their index in turn order.
+    /// </summary>
+    [<RequireQualifiedAccess>]
+    type public InstantFile =
+        | Event
+        | Deck
+        | Discards
+        | Player of index: uint
 
+        /// <summary>
+        /// The file's name: event.txt, deck.txt, discards.txt or
+        /// player{index}.txt.
+        /// </summary>
+        member public file.Name: string =
+            match file with
+            | InstantFile.Event -> "event.txt"
+            | InstantFile.Deck -> "deck.txt"
+            | InstantFile.Discards -> "discards.txt"
+            | InstantFile.Player index -> $"player{index}.txt"
+
+    /// <summary>
+    /// Reads a file of an instant: its text, or None when it is not kept.
+    /// </summary>
+    type public InstantFileReader = InstantFile -> Async<string option>
+
+    /// <summary>
+    /// Keeps a file of an instant: its text, in place of what it held.
+    /// </summary>
+    type public InstantFileWriter = InstantFile -> string -> Async<unit>
+
+    // A file's text: each line ended by a line break, as File.WriteAllLines
+    // writes them
+    let private textOf (lines: string seq) : string =
+        lines |> Seq.map (fun line -> line + "\n") |> String.concat String.Empty
+
+    // The lines of a file's text, as File.ReadAllLines reads them
+    let private linesOf (text: string) : string array =
+        use reader = new StringReader(text)
+        Array.unfold (fun () -> reader.ReadLine() |> Option.ofObj |> Option.map (fun line -> line, ())) ()
+
+    /// <summary>
+    /// Writes an instant through writeFile, a file at a time, each file's text
+    /// its lines ended by line breaks. Its event is written once the rest of it
+    /// is, so that once the event can be read, all of the instant can.
+    /// </summary>
+    let public WriteInstantAsync (writeFile: InstantFileWriter) (instant: Instant) : Async<Instant> = async {
+        let write (file: InstantFile) (lines: string seq) : Async<unit> =
+            async.Delay(fun () -> writeFile file (textOf lines))
+
+        let writeEvent = instant.Event |> Event.Serialize |> write InstantFile.Event
         let! writeDeckTask =
-            instant.Deck |> Deck.Serialize |> write "deck.txt" |> Async.StartChild
+            instant.Deck |> Deck.Serialize |> write InstantFile.Deck |> Async.StartChild
         let! writeDiscardsTask =
-            instant.Discards |> Deck.Serialize |> write "discards.txt" |> Async.StartChild
-        let! writeEventTask =
-            instant.Event |> Event.Serialize |> write "event.txt" |> Async.StartChild
+            instant.Discards
+            |> Deck.Serialize
+            |> write InstantFile.Discards
+            |> Async.StartChild
 
         let! writePlayerTasks =
             instant.Players
             |> List.indexed
             |> List.map (fun (index, player) ->
-                write $"player{index}.txt" [|
+                write (InstantFile.Player(uint index)) [|
                     string player.Name
                     string player.Strategy
                     string player.Targeting
@@ -42,39 +89,49 @@ module public Persistence =
 
         do! writeDeckTask
         do! writeDiscardsTask
-        do! writeEventTask
         do! writePlayerTasks
+        do! writeEvent
 
         return instant
     }
 
-    let public ReadInstantAsync (directory: string) : Async<Result<Instant, exn>> = async {
+    /// <summary>
+    /// Reads an instant back from the files WriteInstantAsync writes, through
+    /// readFile, which answers None for a file that is not kept. Its players
+    /// are those from player 0 up to the first that is not kept, and an event,
+    /// deck or discards that is not kept is a FileNotFoundException.
+    /// </summary>
+    let public ReadInstantAsync (readFile: InstantFileReader) : Async<Result<Instant, exn>> = async {
         try
-            let toDirectory = fun file -> Path.Join(directory, file)
-            let read = fun file -> File.ReadAllLinesAsync(toDirectory file) |> Async.AwaitTask
+            let read =
+                fun (file: InstantFile) -> async {
+                    match! readFile file with
+                    | Some text -> return linesOf text
+                    | None -> return raise (FileNotFoundException($"The instant keeps no {file.Name}", file.Name))
+                }
 
-            let playerFiles =
-                Directory.GetFiles(directory, "player*.txt")
-                |> Array.sortBy (fun file -> int (Path.GetFileNameWithoutExtension file).[6..])
+            let rec readPlayers (index: uint) : Async<Player list> = async {
+                match! readFile (InstantFile.Player index) with
+                | None -> return []
+                | Some text ->
+                    let lines = linesOf text
 
-            let! readDeckTask = read "deck.txt" |> Async.StartChild
-            let! readDiscardsTask = read "discards.txt" |> Async.StartChild
-            let! readEventTask = read "event.txt" |> Async.StartChild
-
-            let! readPlayerTasks =
-                playerFiles
-                |> Array.map (fun file -> async {
-                    let! lines = File.ReadAllLinesAsync file |> Async.AwaitTask
-                    return {
+                    let player = {
                         Name = lines[0]
                         Strategy = lines[1] |> Strategy.Parse
                         Targeting = lines[2] |> Targeting.Parse
                         FirmScore = lines[3] |> uint
                         Hand = lines |> Seq.skip 5 |> Hand.Deserialize
                     }
-                })
-                |> Async.Parallel
-                |> Async.StartChild
+
+                    let! others = readPlayers (index + 1u)
+                    return player :: others
+            }
+
+            let! readDeckTask = read InstantFile.Deck |> Async.StartChild
+            let! readDiscardsTask = read InstantFile.Discards |> Async.StartChild
+            let! readEventTask = read InstantFile.Event |> Async.StartChild
+            let! readPlayerTasks = readPlayers 0u |> Async.StartChild
 
             let! deck = readDeckTask
             let! discards = readDiscardsTask
@@ -84,56 +141,67 @@ module public Persistence =
             return
                 Ok {
                     Event = event |> Event.Deserialize
-                    Players = players |> List.ofArray
                     Deck = deck |> Deck.Deserialize
                     Discards = discards |> Deck.Deserialize
+                    Players = players
                 }
         with exn ->
             return Error exn
     }
 
-    let public WriteTimelineLazyFrom (directory: string) (startIndex: int) (timeline: Timeline) : Timeline = asyncSeq {
-        let stagingDirectory = Path.Join(directory, ".staging")
-        let mutable index = startIndex
-
-        if Directory.Exists stagingDirectory then
-            Directory.Delete(stagingDirectory, true)
-
-        for instant in timeline do
-            let instantDirectory = Path.Join(directory, string index)
-            let! written = WriteInstantAsync stagingDirectory instant
-            Directory.Move(stagingDirectory, instantDirectory)
-            index <- index + 1
-            yield written
+    /// <summary>
+    /// Whether an instant is kept, read through readFile, which answers None
+    /// for a file that is not kept: WriteInstantAsync writes an instant's event
+    /// last, so once its event is kept, all of it is.
+    /// </summary>
+    let public ExistsAsync (readFile: InstantFileReader) : Async<bool> = async {
+        let! event = readFile InstantFile.Event
+        return event.IsSome
     }
 
-    let public WriteTimelineLazy (directory: string) (timeline: Timeline) : Timeline =
-        WriteTimelineLazyFrom directory 0 timeline
+    /// <summary>
+    /// Writes each instant of a timeline through write as it passes through,
+    /// the first at startIndex and each after it at the next index.
+    /// </summary>
+    let public WriteTimelineLazyFrom
+        (write: int -> InstantFileWriter)
+        (startIndex: int)
+        (timeline: Timeline)
+        : Timeline =
+        AsyncSeq.mapiAsync
+            (fun offset instant ->
+                let writeFile = write (startIndex + int offset)
+                WriteInstantAsync writeFile instant
+            )
+            timeline
 
-    let public WriteTimelineEager (directory: string) (timeline: Timeline) : Timeline =
+    let public WriteTimelineLazy (write: int -> InstantFileWriter) (timeline: Timeline) : Timeline =
+        WriteTimelineLazyFrom write 0 timeline
+
+    let public WriteTimelineEager (write: int -> InstantFileWriter) (timeline: Timeline) : Timeline =
         // The cache lives outside the sequence so re-enumeration replays it
         // rather than re-pulling the source and re-writing the files
-        let written = timeline |> WriteTimelineLazy directory |> AsyncSeq.cache
+        let written = timeline |> WriteTimelineLazy write |> AsyncSeq.cache
 
         asyncSeq {
             do! written |> AsyncSeq.iter ignore
             yield! written
         }
 
-    let public ReadTimeline (directory: string) : Timeline = asyncSeq {
-        let instantDirectories =
-            Directory.GetDirectories directory
-            |> Array.choose (fun dir ->
-                match Int32.TryParse(Path.GetFileName dir) with
-                | true, index -> Some(index, dir)
-                | false, _ -> None
-            )
-            |> Array.sortBy fst
-
-        for _, instantDirectory in instantDirectories do
-            let! maybeInstant = ReadInstantAsync instantDirectory
-            yield maybeInstant |> Result.defaultWith (fun exn -> raise exn)
-    }
+    /// <summary>
+    /// Reads a timeline through read, which answers None for a file that is not
+    /// kept: every instant from 0 up to the first that is not kept. An instant
+    /// that cannot be read raises its error.
+    /// </summary>
+    let public ReadTimeline (read: int -> InstantFileReader) : Timeline =
+        0
+        |> AsyncSeq.unfoldAsync (fun index -> async {
+            match! ExistsAsync(read index) with
+            | false -> return None
+            | true ->
+                let! instant = ReadInstantAsync(read index)
+                return Some(Result.defaultWith raise instant, index + 1)
+        })
 
     /// <summary>
     /// What a TimelineStore knows of its timeline at a moment: how many
@@ -182,31 +250,31 @@ module public Persistence =
         | Peek of reply: AsyncReplyChannel<Snapshot>
 
     /// <summary>
-    /// A view of a timeline as it fills, read through two functions: exists
-    /// says whether the instant at an index has been published yet, and read
-    /// reads it. Instants must be published atomically, so once exists finds an
-    /// index its instant is complete and the store can tail the timeline for
+    /// A view of a timeline as it fills, read through readFile, which reads a
+    /// file of the instant at an index, or None when it is not kept. The
+    /// timeline writers write each instant's event last, so once its event can
+    /// be read the instant is complete and the store can tail the timeline for
     /// growth. Built on a MailboxProcessor: a single agent owns all of the
     /// mutable state - the frontier, the seating, the round ends, and the LRU
     /// cache - and every operation arrives as a message, so nothing is locked
     /// because nothing is shared. Ingestion is folded into the same message
     /// loop, but the frontier read runs as its own task that the loop polls: a
     /// slow instant at the frontier never camps on the mailbox, so viewer reads
-    /// take precedence over background tailing. Exists is asked from the loop
-    /// itself, so it should answer quickly. Once the game is complete the agent
-    /// stops looking, and only the viewer wakes it. Only lightweight metadata
-    /// is held in memory plus a small cache of recently viewed instants: memory
-    /// stays flat no matter how long the timeline grows, and there is no
-    /// channel to the producer at all - the storage behind exists and read is
-    /// the only source. With emitPlayersInSeatedOrder (off by default), every
-    /// emitted instant lists its players in the seating order stored by the
-    /// TableSeated instant that opens the timeline, rather than the stored
-    /// rotation order. Dispose stops the agent.
+    /// take precedence over background tailing. Whether the next instant exists
+    /// is asked from the loop itself, so readFile should answer quickly. Once
+    /// the game is complete the agent stops looking, and only the viewer wakes
+    /// it. Only lightweight metadata is held in memory plus a small cache of
+    /// recently viewed instants: memory stays flat no matter how long the
+    /// timeline grows, and there is no channel to the producer at all - the
+    /// storage behind readFile is the only source. With
+    /// emitPlayersInSeatedOrder (off by default), every emitted instant lists
+    /// its players in the seating order stored by the TableSeated instant that
+    /// opens the timeline, rather than the stored rotation order. Dispose stops
+    /// the agent.
     /// </summary>
     type public TimelineStore
         (
-            exists: int -> Async<bool>,
-            read: int -> Async<Result<Instant, exn>>,
+            readFile: int -> InstantFileReader,
             ?ingestDelayMilliseconds: int64,
             ?cacheCapacity: int,
             ?emitPlayersInSeatedOrder: bool
@@ -255,19 +323,20 @@ module public Persistence =
                                     )
                           }
 
-                    // The functions may throw, and the agent must outlive them:
-                    // an exists that throws is asked again at the next look,
-                    // and a read that throws is an instant that cannot be read
+                    // readFile may throw, and the agent must outlive it: an
+                    // instant whose event throws is asked about again at the
+                    // next look, and one that throws as it is read is an
+                    // instant that cannot be read
                     let exists (index: int) : Async<bool> = async {
                         try
-                            return! exists index
+                            return! ExistsAsync(readFile index)
                         with _ ->
                             return false
                     }
 
                     let read (index: int) : Async<Result<Instant, exn>> = async {
                         try
-                            return! read index
+                            return! ReadInstantAsync(readFile index)
                         with exn ->
                             return Error exn
                     }
@@ -360,29 +429,6 @@ module public Persistence =
             )
 
         /// <summary>
-        /// A store over a timeline directory as the timeline writers fill it:
-        /// each instant is staged and then renamed into place, so once
-        /// {directory}/{index} exists its contents are complete.
-        /// </summary>
-        new(directory: string, ?ingestDelayMilliseconds: int64, ?cacheCapacity: int, ?emitPlayersInSeatedOrder: bool)
-            =
-            let exists (index: int) : Async<bool> = async {
-                return Directory.Exists(Path.Join(directory, string index))
-            }
-
-            let read (index: int) : Async<Result<Instant, exn>> = async {
-                return! ReadInstantAsync(Path.Join(directory, string index))
-            }
-
-            new TimelineStore(
-                exists,
-                read,
-                ?ingestDelayMilliseconds = ingestDelayMilliseconds,
-                ?cacheCapacity = cacheCapacity,
-                ?emitPlayersInSeatedOrder = emitPlayersInSeatedOrder
-            )
-
-        /// <summary>
         /// What the store knows of its timeline now.
         /// </summary>
         member _.Snapshot: Async<Snapshot> = agent.PostAndAsyncReply Peek
@@ -397,68 +443,3 @@ module public Persistence =
             member _.Dispose() =
                 cts.Cancel()
                 cts.Dispose()
-
-    /// <summary>
-    /// Instants as JSON: an object with the instant's event, players, deck and
-    /// discards. The event, decks and hands are arrays of the lines their own
-    /// Serialize functions write, and each player is an object with its name,
-    /// strategy, targeting, firm score and hand.
-    /// </summary>
-    module public Json =
-        open System.Text
-
-        // Takes strings, so JsonValue.Create is its string overload, which
-        // trimming keeps, rather than its generic one, which needs reflection
-        let private lines (values: string seq) : Json.Nodes.JsonArray =
-            Json.Nodes.JsonArray [|
-                for value in values -> Json.Nodes.JsonValue.Create value :> Json.Nodes.JsonNode
-            |]
-
-        let private linesOf (json: Json.JsonElement) : string list = [
-            for line in json.EnumerateArray() -> line.GetString()
-        ]
-
-        let private playerNode (player: Player) : Json.Nodes.JsonNode =
-            let json = Json.Nodes.JsonObject()
-            json["name"] <- player.Name
-            json["strategy"] <- player.Strategy |> string
-            json["targeting"] <- player.Targeting |> string
-            json["firmScore"] <- player.FirmScore
-            json["hand"] <- player.Hand |> Hand.Serialize |> lines
-            json
-
-        let private playerOf (json: Json.JsonElement) : Player = {
-            Name = json.GetProperty("name").GetString()
-            Strategy = Strategy.Parse(json.GetProperty("strategy").GetString())
-            Targeting = Targeting.Parse(json.GetProperty("targeting").GetString())
-            FirmScore = json.GetProperty("firmScore").GetUInt32()
-            Hand = Hand.Deserialize(linesOf (json.GetProperty "hand"))
-        }
-
-        /// <summary>
-        /// Converts an instant to JSON that Deserialize reads back.
-        /// </summary>
-        let public Serialize (instant: Instant) : string =
-            let json = Json.Nodes.JsonObject()
-            json["event"] <- instant.Event |> Event.Serialize |> lines
-            json["deck"] <- instant.Deck |> Deck.Serialize |> lines
-            json["discards"] <- instant.Discards |> Deck.Serialize |> lines
-            json["players"] <- instant.Players |> List.toArray |> Array.map playerNode |> Json.Nodes.JsonArray
-            json.ToJsonString()
-
-        /// <summary>
-        /// Reads an instant back from the JSON Serialize writes.
-        /// </summary>
-        let public Deserialize (json: string) : Instant =
-            use document = Json.JsonDocument.Parse json
-            let instant = document.RootElement
-
-            {
-                Event = instant.GetProperty "event" |> linesOf |> Event.Deserialize
-                Deck = instant.GetProperty "deck" |> linesOf |> Deck.Deserialize
-                Discards = instant.GetProperty "discards" |> linesOf |> Deck.Deserialize
-                Players =
-                    instant.GetProperty("players").EnumerateArray()
-                    |> Seq.map playerOf
-                    |> List.ofSeq
-            }

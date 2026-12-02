@@ -14,9 +14,10 @@
     <Description>The card game Flip 7 in F#: a rules engine that plays whole games, the odds a hand busts and what hitting it is worth, an exact search of the decision, strategies to play against, and inference of the strategy a player is using.</Description>
     <PackageTags>fsharp;flip7;card-game;simulation;probability</PackageTags>
     <!-- The package depends on the FSharp.Core it was built against, so build against the first
-         one F# 10 shipped rather than this SDK's, which would force consumers onto it too. The
-         terminal app and the tests keep the SDK's. -->
-    <FSharpCoreImplicitPackageVersion>10.0.100</FSharpCoreImplicitPackageVersion>
+         one F# 11 shipped rather than this SDK's, which would force consumers onto it too. That is
+         11.0.101: 11.0.100 is unlisted and has no Async.Await. The terminal app and the tests keep
+         the SDK's. -->
+    <FSharpCoreImplicitPackageVersion>11.0.101</FSharpCoreImplicitPackageVersion>
   </PropertyGroup>
 
   <ItemGroup>
