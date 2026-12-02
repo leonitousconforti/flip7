@@ -156,9 +156,9 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
     )
     |> fun loop -> loop.Error.Add(fun error -> finished.TrySetException error |> ignore)
 
-    let! model = finished.Task |> Async.AwaitTask
+    let! model = finished.Task |> Async.Await
 
     // Set before the first message was processed, so certainly set by now
-    let! subscription = subscription.Task |> Async.AwaitTask
+    let! subscription = subscription.Task |> Async.Await
     return model, subscription
 }

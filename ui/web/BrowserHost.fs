@@ -11,7 +11,7 @@ let private listen =
     Mvu.listenTo (fun post ->
         async {
             while true do
-                let! pressed = Page.NextKey() |> Async.AwaitTask
+                let! pressed = Page.NextKey() |> Async.Await
                 use key = JsonDocument.Parse pressed
                 let value (name: string) =
                     key.RootElement.GetProperty(name).GetInt32()

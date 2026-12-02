@@ -680,7 +680,7 @@ let public Run
                     }
                 )
 
-                match! replies.Reader.ReadAsync().AsTask() |> Async.AwaitTask with
+                match! replies.Reader.ReadAsync() |> Async.Await with
                 | Aimed player -> return player
                 | Quitting -> return raise (QuitException())
                 // The engine is suspended at this one ask, and the picker is
@@ -705,7 +705,7 @@ let public Run
                     }
                 )
 
-                match! replies.Reader.ReadAsync().AsTask() |> Async.AwaitTask with
+                match! replies.Reader.ReadAsync() |> Async.Await with
                 | Answered decision -> return decision
                 | Forked splice -> return raise (EditException splice)
                 | Quitting -> return raise (QuitException())
@@ -779,7 +779,7 @@ let public Run
             Tick = Tick
         }
 
-    do! driver |> Async.AwaitTask
+    do! driver |> Async.Await
 
     let said =
         match sage with

@@ -129,12 +129,12 @@ let makeThread (cancellation: System.Threading.CancellationToken) (index: int) :
             |> AsyncSeq.fold TimelineStats.Update TimelineStats.Empty
             |> fun play -> Async.StartAsTask(play, cancellationToken = cancellation)
 
-        do! Task.WhenAny(game, cancelled) |> Async.AwaitTask |> Async.Ignore
+        do! Task.WhenAny(game, cancelled) |> Async.Await |> Async.Ignore
         if cancellation.IsCancellationRequested then
             return games, totals
         else
 
-        let! played = Async.AwaitTask game
+        let! played = Async.Await game
         let aggregate = TimelineStats.Aggregate (games, totals) (1u, played)
         eprintfn $"\rThread {index + 1}: {TimelineStats.Summary aggregate}      "
         return! thread aggregate

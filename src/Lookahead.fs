@@ -505,7 +505,7 @@ type public Lookahead
     /// when the hand is not one the searcher priced.
     /// </summary>
     member _.GainFromHitting(hand: Hand) : Async<Result<float, LookaheadError>> = async {
-        let! gains, _, _ = Async.AwaitTask table
+        let! gains, _, _ = Async.Await table
 
         match Word.tryEncode universe hand with
         | None -> return Error(ImpossibleHand hand)
@@ -522,7 +522,7 @@ type public Lookahead
     /// has no copy of the card left to turn up.
     /// </summary>
     member _.WorthAfter(hand: Hand, card: Card) : Async<Result<float, LookaheadError>> = async {
-        let! gains, childStates, childWorths = Async.AwaitTask table
+        let! gains, childStates, childWorths = Async.Await table
 
         match Word.tryEncode universe hand with
         | None -> return Error(ImpossibleHand hand)
