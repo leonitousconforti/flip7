@@ -7,6 +7,14 @@ open Flip7
 let private countOf (count: int) (thing: string) : string =
     if count = 1 then $"1 {thing}" else $"{count} {thing}s"
 
+/// How many games RenderPicks lists at once, above the stats of those picked,
+/// and so how many a page key moves through
+let public pickRows = 7
+
+/// How many players RenderInference lists at once, above the detail of the one
+/// chosen, and so how many a page key moves through
+let public inferenceRows = 5
+
 /// The games kept, newest first, for some to be picked to run inference on,
 /// and the stats of those picked once each is read whole: how many games they
 /// are and how many rounds each lasted, and for each player, the games they
@@ -33,7 +41,7 @@ let public RenderPicks
                 "no games are kept yet"
         )
 
-    let rows = picker |> MultiSelect.View width 7 (Games.Row games)
+    let rows = picker |> MultiSelect.View width pickRows (Games.Row games)
 
     // A player's tally over every round, per game picked, then per game they
     // sat at
@@ -97,8 +105,7 @@ let public RenderPicks
     ]
 
     let content =
-        rows
-        @ List.replicate (7 - rows.Length) ""
+        filled pickRows rows
         @ [ ""; $" {summary}" ]
         @ (table |> List.map (fun line -> $"   {line}"))
 
@@ -173,9 +180,8 @@ let public RenderInference
                 $"{padRight 14 (fit 14 name)}{model.Observations, 11}{hits, 7}{model.Aims, 7}   {plays}"
             | None -> $"{padRight 14 (fit 14 name)}{0, 11}{'-', 7}{0, 7}   never seen deciding"
         )
-        |> Select.Lines width 5 choice
-
-    let rows = rows @ List.replicate (5 - rows.Length) ""
+        |> Select.Lines width inferenceRows choice
+        |> filled inferenceRows
 
     // The most likely three of a posterior, each with its probability as a bar
     let likeliest (posterior: ('a * float) list) : string list =
@@ -191,8 +197,7 @@ let public RenderInference
 
     // Three lines for each posterior, so the aims sit at the same place for
     // every player
-    let threeOf (lines: string list) =
-        lines @ List.replicate (3 - lines.Length) ""
+    let threeOf = filled 3
 
     let detail, declared =
         match List.tryItem choice players with

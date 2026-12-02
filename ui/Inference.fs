@@ -68,12 +68,15 @@ module private Reading =
                     Players = Select.Make players
             }
 
-        // The players page five at a time, as many as are listed at once
+        // The players page as many at a time as are listed at once
         | Pressed key ->
             match key with
             | ConsoleKey.Q
             | ConsoleKey.Escape -> { model with Quit = true }
-            | key -> { model with Players = Select.Key 5 key model.Players }
+            | key -> {
+                model with
+                    Players = Select.Key inferenceRows key model.Players
+              }
 
     let effects (before: Model) (after: Model) : Effect list = [
         if after.Studying && not before.Studying then
@@ -228,7 +231,7 @@ let private pressed (key: ConsoleKey) (model: Model) : Model =
         | picked -> { model with Reading = Some(List.rev picked) }
     | key -> {
         model with
-            Picker = MultiSelect.Key contentRows key model.Picker
+            Picker = MultiSelect.Key pickRows key model.Picker
       }
 
 let private update (msg: Msg) (model: Model) : Model =
