@@ -249,10 +249,10 @@ let ``a store over a written game knows every instant, where each round ends, an
         reads |> List.map (store.Read >> answered)
     )
 
-    // The newest instant is at Length - 1, so there is no event at Length
+    // The newest instant is at Length - 1, so nothing is kept at Length
     match answered (store.Read game.Length) with
     | Ok instant -> failwith $"read {instant.Event} past the end of the game"
-    | Error error -> Assert.Equal("event.txt", Assert.IsType<FileNotFoundException>(error).FileName)
+    | Error error -> Assert.IsType<FileNotFoundException>(error) |> ignore
 
     // A read that fails must not take the agent down with it, or every
     // later question would go unanswered

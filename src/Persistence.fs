@@ -38,94 +38,90 @@ module public Persistence =
         lines |> Seq.map (fun line -> line + "\n") |> String.concat String.Empty
 
     // The lines of a file's text, as File.ReadAllLines reads them
-    let private linesOf (text: string) : string list =
+    let private linesOf (text: string) : string array =
         use reader = new StringReader(text)
-        List.unfold (fun () -> reader.ReadLine() |> Option.ofObj |> Option.map (fun line -> line, ())) ()
+        Array.unfold (fun () -> reader.ReadLine() |> Option.ofObj |> Option.map (fun line -> line, ())) ()
 
     /// <summary>
-    /// Writes an instant through write, a file at a time: its deck, its
-    /// discards and its players first, and its event once they are written, so
-    /// that every file of an instant whose event can be read can be read too.
-    /// A file's text is its lines, each ended by a line break: deck.txt,
-    /// discards.txt and event.txt hold the lines the deck's, the discards' and
-    /// the event's own Serialize functions write, and each player's file holds
-    /// their name, strategy, targeting and firm score, an empty line, and their
-    /// hand's lines.
+    /// Writes an instant through writeFile, a file at a time, each file's text
+    /// its lines ended by line breaks. Its event is written once the rest of it
+    /// is, so that once the event can be read, all of the instant can.
     /// </summary>
-    let public WriteInstantAsync (write: File -> string -> Async<unit>) (instant: Instant) : Async<Instant> = async {
-        let write (file: File) (lines: string seq) : Async<unit> = write file (textOf lines)
+    let public WriteInstantAsync (writeFile: File -> string -> Async<unit>) (instant: Instant) : Async<Instant> = async {
+        let write (file: File) (lines: string seq) : Async<unit> = writeFile file (textOf lines)
 
-        do!
-            [
-                write File.Deck (Deck.Serialize instant.Deck)
-                write File.Discards (Deck.Serialize instant.Discards)
-                for index, player in List.indexed instant.Players do
-                    write (File.Player(uint index)) [|
-                        player.Name
-                        string player.Strategy
-                        string player.Targeting
-                        string player.FirmScore
-                        String.Empty
-                        yield! Hand.Serialize player.Hand
-                    |]
-            ]
+        let! writeDeckTask =
+            instant.Deck |> Deck.Serialize |> write File.Deck |> Async.StartChild
+        let! writeDiscardsTask =
+            instant.Discards |> Deck.Serialize |> write File.Discards |> Async.StartChild
+
+        let! writePlayerTasks =
+            instant.Players
+            |> List.indexed
+            |> List.map (fun (index, player) ->
+                write (File.Player(uint index)) [|
+                    string player.Name
+                    string player.Strategy
+                    string player.Targeting
+                    string player.FirmScore
+                    String.Empty
+                    yield! Hand.Serialize player.Hand
+                |]
+            )
             |> Async.Parallel
             |> Async.Ignore
+            |> Async.StartChild
 
-        do! write File.Event (Event.Serialize instant.Event)
+        do! writeDeckTask
+        do! writeDiscardsTask
+        do! writePlayerTasks
+        do! instant.Event |> Event.Serialize |> write File.Event
+
         return instant
     }
 
     /// <summary>
-    /// Whether an instant is kept, read through read, which answers None for a
-    /// file that is not kept: WriteInstantAsync writes an instant's event last,
-    /// so once its event is kept, all of it is.
-    /// </summary>
-    let public ExistsAsync (read: File -> Async<string option>) : Async<bool> = async {
-        let! event = read File.Event
-        return event.IsSome
-    }
-
-    /// <summary>
     /// Reads an instant back from the files WriteInstantAsync writes, through
-    /// read, which answers None for a file that is not kept. Its players are
-    /// those from player 0 up to the first that is not kept, and an event, deck
-    /// or discards that is not kept is a FileNotFoundException.
+    /// readFile, which answers None for a file that is not kept. Its players
+    /// are those from player 0 up to the first that is not kept, and an event,
+    /// deck or discards that is not kept is a FileNotFoundException.
     /// </summary>
-    let public ReadInstantAsync (read: File -> Async<string option>) : Async<Result<Instant, exn>> = async {
+    let public ReadInstantAsync (readFile: File -> Async<string option>) : Async<Result<Instant, exn>> = async {
         try
-            let lines (file: File) : Async<string list> = async {
-                match! read file with
-                | Some text -> return linesOf text
-                | None -> return raise (FileNotFoundException($"The instant keeps no {file.Name}", file.Name))
-            }
+            let read =
+                fun (file: File) -> async {
+                    match! readFile file with
+                    | Some text -> return linesOf text
+                    | None -> return raise (FileNotFoundException($"The instant keeps no {file.Name}", file.Name))
+                }
 
-            let rec players (index: uint) (seated: Player list) : Async<Player list> = async {
-                match! read (File.Player index) with
-                | None -> return List.rev seated
+            let rec readPlayers (index: uint) : Async<Player list> = async {
+                match! readFile (File.Player index) with
+                | None -> return []
                 | Some text ->
-                    let held = linesOf text
+                    let lines = linesOf text
 
-                    let player: Player = {
-                        Name = held[0]
-                        Strategy = Strategy.Parse held[1]
-                        Targeting = Targeting.Parse held[2]
-                        FirmScore = uint held[3]
-                        Hand = held |> List.skip 5 |> Hand.Deserialize
+                    let player = {
+                        Name = lines[0]
+                        Strategy = lines[1] |> Strategy.Parse
+                        Targeting = lines[2] |> Targeting.Parse
+                        FirmScore = lines[3] |> uint
+                        Hand = lines |> Seq.skip 5 |> Hand.Deserialize
                     }
 
-                    return! players (index + 1u) (player :: seated)
+                    let! others = readPlayers (index + 1u)
+                    return player :: others
             }
 
-            let! readEventTask = lines File.Event |> Async.StartChild
-            let! readDeckTask = lines File.Deck |> Async.StartChild
-            let! readDiscardsTask = lines File.Discards |> Async.StartChild
-            let! readPlayersTask = players 0u [] |> Async.StartChild
+            let! readDeckTask = read File.Deck |> Async.StartChild
+            let! readDiscardsTask = read File.Discards |> Async.StartChild
+            let! readEventTask = read File.Event |> Async.StartChild
+            let! readPlayerTasks = readPlayers 0u |> Async.StartChild
 
-            let! event = readEventTask
             let! deck = readDeckTask
             let! discards = readDiscardsTask
-            let! players = readPlayersTask
+            let! event = readEventTask
+            let! players = readPlayerTasks
 
             return
                 Ok {
@@ -136,6 +132,16 @@ module public Persistence =
                 }
         with exn ->
             return Error exn
+    }
+
+    /// <summary>
+    /// Whether an instant is kept, read through readFile, which answers None
+    /// for a file that is not kept: WriteInstantAsync writes an instant's event
+    /// last, so once its event is kept, all of it is.
+    /// </summary>
+    let public ExistsAsync (readFile: File -> Async<string option>) : Async<bool> = async {
+        let! event = readFile File.Event
+        return event.IsSome
     }
 
     /// <summary>
@@ -403,9 +409,10 @@ module public Persistence =
             )
 
         /// <summary>
-        /// A store over a timeline as the timeline writers fill it, read through
-        /// read, which answers None for a file that is not kept: they write each
-        /// instant's event last, so once its event can be read, all of it can.
+        /// A store over a timeline as the timeline writers fill it, read
+        /// through read, which answers None for a file that is not kept: they
+        /// write each instant's event last, so once its event can be read, all
+        /// of it can.
         /// </summary>
         new
             (
