@@ -62,7 +62,9 @@ type public Seat =
 /// A table checked before it is played at: one to five seats, at least one of
 /// them a person's here, who invites any guests, every person and guest named,
 /// with spaces around a name dropped, since a name is shown padded to its column
-/// where they cannot be seen, no two players named alike regardless of case,
+/// where they cannot be seen, none holding a line break or another control
+/// character, since the apps at a table send each name on a line of its own,
+/// no two players named alike regardless of case,
 /// since they would look alike at the table, no person under an AI's name,
 /// whether or not that AI is seated, since Sage studies everyone by name, and
 /// Sage and each bot seated once at most. The error says what is wrong
@@ -118,6 +120,8 @@ let public Check (seats: Seat list) : Result<Seat list, string> =
         Error "Seat a person here too, to invite the guests to the table."
     elif people |> List.exists String.IsNullOrWhiteSpace then
         Error "Player names must not be empty."
+    elif people |> List.exists (String.exists Char.IsControl) then
+        Error "Player names must not hold line breaks or other control characters."
     elif unknown.IsSome then
         Error $"""{unknown.Value} is not one of the bots: {String.Join(", ", List.map fst Bots)}."""
     elif taken.IsSome then
@@ -268,13 +272,28 @@ type private EditException(splice: Editor.Splice) =
     inherit Exception()
     member _.Splice = splice
 
-// A hit or stand asked of the person at the keyboard, as a guest is sent one
-type private Prompt = Wire.Prompt
+type private Prompt = {
+    Round: uint
+    Turn: uint
+    At: int
+    Player: Player
+    Others: Player list
+    Finished: Player list
+    Deck: Deck
+    Discards: Deck
+}
 
-// An action card the person at the keyboard has to give to someone. There is
-// no round or turn here: a targeting decider is not told them, which is also
-// why the editor cannot be opened mid-aim - it needs both to splice a timeline
-type private Aim = Wire.Aim
+// An action card the human has to give to someone. There is no round or turn
+// here: a targeting decider is not told them, which is also why the editor
+// cannot be opened mid-aim - it needs both to splice a timeline
+type private Aim = {
+    At: int
+    Ask: Strategy.Ask
+    Chooser: Player
+    Candidates: Player list
+    Deck: Deck
+    Discards: Deck
+}
 
 type private Decision =
     | Answered of Strategy.HitOrStand
@@ -924,9 +943,10 @@ type private Remote(name: string, away: bool -> unit) =
 // over their connections, and keeps every instant as game and sends it to
 // everyone at other devices. Everyone who joins, or comes back, is sent the
 // game so far first, from the game's history, which a game this app took
-// over starts with, under id, the name the app that dealt the game keeps it
-// as. Bots aim at random, Sage answers for its seat itself, and whatever a
-// person away from the table goes without answering is answered at random
+// over starts with, each instant with the files it is sent as, under id, the
+// name the app that dealt the game keeps it as. Bots aim at random, Sage
+// answers for its seat itself, and whatever a person away from the table goes
+// without answering is answered at random
 type private Dealer
     (
         host: Mvu.Host,
@@ -936,17 +956,18 @@ type private Dealer
         others: string list,
         sage: Sage option,
         random: Random,
-        history: Instant list,
+        history: (Instant * Map<string, string>) list,
         dispatch: Msg -> unit
     )
     =
     let sync = obj ()
     let guarded (work: unit -> 'T) : 'T = lock sync work
 
-    // Every instant of the game so far, and how many were written: the
-    // decider stamps each question with the count, so the screens can catch
-    // up before asking
-    let drained = ResizeArray<Instant>(history)
+    // Every instant of the game so far, the files each is sent as, and how many
+    // were written: the decider stamps each question with the count, so the
+    // screens can catch up before asking
+    let drained = ResizeArray<Instant>(List.map fst history)
+    let sent = ResizeArray<Map<string, string>>(List.map snd history)
     let mutable written = history.Length
 
     // Who was asked last, and once how many instants were written
@@ -1061,7 +1082,10 @@ type private Dealer
             else
                 dispatch (Waiting(at, player.Name))
 
-                match! remotes[player.Name].Ask(Wire.Prompted prompt, at) with
+                let question =
+                    Wire.Prompted(at, round, turn, player.Name, List.map _.Name others, List.map _.Name finished)
+
+                match! remotes[player.Name].Ask(question, at) with
                 | Some(Wire.Answered(_, choice)) -> return choice
                 | _ when quitting -> return raise (QuitException())
                 | _ ->
@@ -1111,7 +1135,9 @@ type private Dealer
                 let candidate (name: string) =
                     candidates |> List.tryFind (fun candidate -> candidate.Name = name)
 
-                match! remotes[chooser.Name].Ask(Wire.Aiming aim, at) with
+                let question = Wire.Aiming(at, ask, chooser.Name, List.map _.Name candidates)
+
+                match! remotes[chooser.Name].Ask(question, at) with
                 | Some(Wire.Aimed(_, name)) when (candidate name).IsSome -> return (candidate name).Value
                 | _ when quitting -> return raise (QuitException())
                 | _ ->
@@ -1164,7 +1190,7 @@ type private Dealer
         guarded (fun () ->
             let send (message: Wire.Message) = peer.Send(Wire.Serialize message)
             send (Wire.Started(id, drained.Count))
-            drained |> Seq.iteri (fun index instant -> send (Wire.Kept(index, instant)))
+            sent |> Seq.iteri (fun index files -> send (Wire.Kept(index, files)))
 
             match asked with
             | Some(at, name) -> send (Wire.Asking(at, name))
@@ -1194,13 +1220,16 @@ type private Dealer
                     timeline
                     |> AsyncSeq.takeWhile (fun _ -> not quitting)
                     |> Persistence.WriteTimelineLazyFrom (host.Persistence.Write game) written
-                    |> AsyncSeq.iter (fun instant ->
+                    |> AsyncSeq.iterAsync (fun instant -> async {
+                        let! files = Wire.FilesOf instant
+
                         guarded (fun () ->
                             drained.Add instant
-                            broadcast (Wire.Kept(written, instant))
+                            sent.Add files
+                            broadcast (Wire.Kept(written, files))
                             written <- written + 1
                         )
-                    )
+                    })
             with
             | :? QuitException -> dispatch Quitted
             | :? EditException as edit ->
@@ -1501,30 +1530,79 @@ let private follow
     // Set once the game is hosted from here, with its driver
     let mutable dealer: (Dealer * Task<unit>) option = None
 
+    // The players a question names, as the instant written just before it
+    // holds them, once that instant is here. A hit or stand is asked in just
+    // the state that instant holds. An aim is asked partway through a draw,
+    // which no instant holds, but only the names in it are shown here
+    let namedBefore (at: int) (names: string list) : (Instant * Player list) option =
+        if at < 1 || at > held.Count then
+            None
+        else
+            let instant = held[at - 1]
+
+            let players =
+                names
+                |> List.choose (fun name -> instant.Players |> List.tryFind (fun player -> player.Name = name))
+
+            if players.Length = names.Length then
+                Some(instant, players)
+            else
+                None
+
     let rec listen (dispatch: Msg -> unit) (peer: Mvu.Peer) : Async<unit> = async {
         match! peer.Receive with
         | None -> return! cut dispatch peer $"lost {seat.From}'s table"
         | Some message ->
             match Wire.Deserialize message with
-            | Ok(Wire.Kept(index, instant)) when index < held.Count ->
-                if held[index] = instant then
-                    return! listen dispatch peer
-                else
+            | Ok(Wire.Kept(index, files)) when index <= held.Count ->
+                match! Wire.InstantOf files with
+                | Ok instant when index < held.Count && held[index] <> instant ->
                     afresh <- Some(Afresh(seat, peer, id, hostKept, List.ofSeq (Seq.take index held) @ [ instant ]))
                     dispatch Quitted
-            | Ok(Wire.Kept(index, instant)) when index = held.Count ->
-                hold instant
-                return! listen dispatch peer
+                | Ok instant when index = held.Count ->
+                    hold instant
+                    return! listen dispatch peer
+                | _ -> return! listen dispatch peer
             | Ok(Wire.Asking(at, name)) ->
                 dispatch (Waiting(at, name))
                 return! listen dispatch peer
-            | Ok(Wire.Prompted prompt) ->
-                asked <- prompt.At
-                dispatch (Prompted prompt)
+            | Ok(Wire.Prompted(at, round, turn, name, others, finished)) ->
+                match namedBefore at (name :: others @ finished) with
+                | Some(instant, player :: rest) ->
+                    asked <- at
+
+                    dispatch (
+                        Prompted {
+                            Round = round
+                            Turn = turn
+                            At = at
+                            Player = player
+                            Others = List.take others.Length rest
+                            Finished = List.skip others.Length rest
+                            Deck = instant.Deck
+                            Discards = instant.Discards
+                        }
+                    )
+                | _ -> ()
+
                 return! listen dispatch peer
-            | Ok(Wire.Aiming aim) ->
-                asked <- aim.At
-                dispatch (Aiming aim)
+            | Ok(Wire.Aiming(at, ask, chooser, candidates)) ->
+                match namedBefore at (chooser :: candidates) with
+                | Some(instant, chooser' :: candidates') ->
+                    asked <- at
+
+                    dispatch (
+                        Aiming {
+                            At = at
+                            Ask = ask
+                            Chooser = chooser'
+                            Candidates = candidates'
+                            Deck = instant.Deck
+                            Discards = instant.Discards
+                        }
+                    )
+                | _ -> ()
+
                 return! listen dispatch peer
             | Ok(Wire.Notice notice) ->
                 dispatch (Noticed notice)
@@ -1583,9 +1661,22 @@ let private follow
                 else
                     async.Return None
 
+            // Everyone invited back is sent the game so far as its files
+            let! files = history |> List.map Wire.FilesOf |> Async.Sequential
             let random = Random(Random.Shared.Next())
+
             let dealt =
-                Dealer(host, game, id, [ seat.Seat ], others, sage, random, history, dispatch)
+                Dealer(
+                    host,
+                    game,
+                    id,
+                    [ seat.Seat ],
+                    others,
+                    sage,
+                    random,
+                    List.zip history (List.ofArray files),
+                    dispatch
+                )
             let driver =
                 dealt.Drive(fun decide -> Observation.ContinueWith random decide history)
             dealer <- Some(dealt, driver)
