@@ -197,8 +197,10 @@ let ``a continuation appends to a persisted timeline, and a write that crashed i
 
 // How long a store may take to answer, or to catch up with what is kept, before
 // the test gives up on it: an agent that died or stopped ingesting would
-// otherwise hang the test rather than fail it
-let private patience = TimeSpan.FromSeconds 5.0
+// otherwise hang the test rather than fail it. Catching up takes a store a
+// tenth of a second on its own, but seconds while the rest of the suite keeps
+// every core busy, so the patience is generous
+let private patience = TimeSpan.FromSeconds 30.0
 
 let private answered (question: Async<'T>) : 'T =
     Async.RunSynchronously(question, int patience.TotalMilliseconds)
