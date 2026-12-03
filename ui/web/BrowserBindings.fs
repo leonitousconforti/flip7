@@ -19,6 +19,8 @@ let private argumentType (type': Type) : JSMarshalerType =
         JSMarshalerType.String
     elif type' = typeof<int> then
         JSMarshalerType.Int32
+    elif type' = typeof<bool> then
+        JSMarshalerType.Boolean
     else
         invalidArg (nameof type') $"A function is called with text or whole numbers, not {type'.Name}"
 
@@ -29,6 +31,10 @@ let private resultType (type': Type) : JSMarshalerType =
         JSMarshalerType.Discard
     elif type' = typeof<string> then
         JSMarshalerType.String
+    elif type' = typeof<int> then
+        JSMarshalerType.Int32
+    elif type' = typeof<bool> then
+        JSMarshalerType.Boolean
     elif type' = typeof<Task> then
         JSMarshalerType.Task()
     elif type' = typeof<Task<string>> then
@@ -103,6 +109,18 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
             let mutable text: string = null
             slots[1].ToManaged(&text)
             unbox<'Result>(box text)
+        elif typeof<'Result> = typeof<int> then
+            let mutable number: int = 0
+            slots[1].ToManaged(&number)
+            unbox<'Result>(box number)
+        elif typeof<'Result> = typeof<bool> then
+            let mutable truth: bool = false
+            slots[1].ToManaged(&truth)
+            unbox<'Result>(box truth)
+        elif typeof<'Result> = typeof<Task> then
+            let mutable settled: Task = null
+            slots[1].ToManaged(&settled)
+            unbox<'Result>(box settled)
         elif typeof<'Result> = typeof<Task<string>> then
             let mutable text: Task<string> = null
             slots[1].ToManaged(&text, asText)
@@ -115,9 +133,5 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
             let mutable truth: Task<bool> = null
             slots[1].ToManaged(&truth, asTruth)
             unbox<'Result>(box truth)
-        elif typeof<'Result> = typeof<Task> then
-            let mutable settled: Task = null
-            slots[1].ToManaged(&settled)
-            unbox<'Result>(box settled)
         else
             Unchecked.defaultof<'Result>
