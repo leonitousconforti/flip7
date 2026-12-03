@@ -1,6 +1,7 @@
 import { dotnet } from "dotnet";
 import { createTerminal } from "./terminal.js";
 
+import * as clipboard from "./clipboard.js";
 import * as downloads from "./downloads.js";
 import * as peers from "./peers.js";
 import * as storage from "./storage.js";
@@ -54,7 +55,7 @@ globalThis.flip7 = {
     send: peers.send,
     receive: peers.receive,
     close: peers.close,
-    copy: terminal.copy,
+    copy: clipboard.copy,
     // Where this page is served, which the invitations made here link to
     address: () => location.origin + location.pathname,
 };
