@@ -346,7 +346,8 @@ let private throughNextRound (instants: Instant list) : Instant list =
 // A continuation is a fork: given the game so far, the seating, the turns
 // everyone has taken, and the Random where it stood, a game continued from any
 // hit or stand question plays out exactly as the game it was forked from,
-// through the end of the next round, which the seating deals. Every turn count
+// through the end of the next round, which the seating deals. So does one
+// continued from the game so far alone, which shows the rest. Every turn count
 // a fork needs is one a decider can see: everyone still in the round has taken
 // their forced first turn before anyone is asked. The Random is not: a decider
 // is handed one of its own, seeded by a draw from the game's. By the time a
@@ -357,7 +358,9 @@ let private throughNextRound (instants: Instant list) : Instant list =
 [<InlineData 1>]
 [<InlineData 2>]
 [<InlineData 3>]
-let ``a game forked at any question with its seating plays out as it did through the next round`` (seed: int) =
+let ``a game forked at any question, with its seating or from the game so far, plays out as it did through the next round``
+    (seed: int)
+    =
     let lineup = [
         "Alice", Strategy.PlaysLikeAHuman 20u, Targeting.ChoosesRandomly
         "Bob", Strategy.MaximizesExpectedValue, Targeting.PlaysSpitefully
@@ -419,14 +422,18 @@ let ``a game forked at any question with its seating plays out as it did through
 
     for fork in forks do
         let expected = game |> List.skip fork.Yielded |> throughNextRound
-        let forked = System.Random seed
 
-        for _ in 1 .. fork.Calls do
-            forked.NextDouble() |> ignore
+        let forked () =
+            let forked = System.Random seed
+
+            for _ in 1 .. fork.Calls do
+                forked.NextDouble() |> ignore
+
+            forked
 
         let continued =
             Timeline.ContinueWith
-                forked
+                (forked ())
                 Strategy.Decider.Default
                 fork.History
                 seating
@@ -439,6 +446,76 @@ let ``a game forked at any question with its seating plays out as it did through
             |> played
 
         Assert.Equal<Instant list>(expected, continued)
+
+        // The game so far tells everything else a continuation needs
+        let resumed =
+            Observation.ContinueWith (forked ()) Strategy.Decider.Default fork.History
+            |> AsyncSeq.take expected.Length
+            |> played
+
+        Assert.Equal<Instant list>(expected, resumed)
+
+// A game continued from its instants alone at the end of any round but the
+// last, or at any flip7, which the round's scores follow before anyone is
+// asked anything, plays out as it did through the next round, on a Random
+// wound on as far as the game's had gone by then. Every round end and flip7
+// of the first twenty seeds is tried, and they flip at least one 7 between
+// them
+[<Fact>]
+let ``a game continued from its instants at a round's end or a flip7 plays out as it did through the next round`` () =
+    let mutable flip7s = 0
+
+    for seed in 1..20 do
+        let recording = Recording seed
+
+        // Every instant, with how many calls the game had made on its Random
+        // by the time it was yielded
+        let dealt = ResizeArray<Instant * int>()
+
+        Timeline.SimulateWith recording fourSeats
+        |> AsyncSeq.iter (fun instant -> dealt.Add(instant, recording.Calls))
+        |> Async.RunSynchronously
+
+        let game = dealt |> Seq.map fst |> List.ofSeq
+
+        for index, (instant, calls) in Seq.indexed dealt do
+            let between = instant.Event.IsRoundEnded && index < game.Length - 1
+
+            if between || instant.Event.IsFlip7Achieved then
+                if instant.Event.IsFlip7Achieved then
+                    flip7s <- flip7s + 1
+
+                let expected = game |> List.skip (index + 1) |> throughNextRound
+                let forked = System.Random seed
+
+                for _ in 1..calls do
+                    forked.NextDouble() |> ignore
+
+                let resumed =
+                    Observation.ContinueWith forked Strategy.Decider.Default (List.take (index + 1) game)
+                    |> AsyncSeq.take expected.Length
+                    |> played
+
+                Assert.Equal<Instant list>(expected, resumed)
+
+    Assert.True(flip7s > 0, "no seed flipped a 7: try more of them")
+
+// Continued from the instant that seats its table, a game is the game dealt on
+// the same Random, and continued from its last, it is over
+[<Fact>]
+let ``a game continued from its first instant is the game dealt, and from its last there is nothing more`` () =
+    let game = Timeline.SimulateWith (System.Random 7) fourSeats |> played
+
+    Assert.Equal<Instant list>(
+        game.Tail,
+        Observation.ContinueWith (System.Random 7) Strategy.Decider.Default [ game.Head ]
+        |> played
+    )
+
+    Assert.Empty(
+        Observation.ContinueWith (System.Random 7) Strategy.Decider.Default game
+        |> played
+    )
 
 // ---- deciders ----
 
