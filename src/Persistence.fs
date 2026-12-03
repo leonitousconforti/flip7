@@ -313,9 +313,9 @@ module public Persistence =
                     let mutable seating: string list option = None
 
                     // How many instants to take in as soon as each is
-                    // published, rather than one each pace. A look is due
-                    // every millisecond until then, which lets the timer wait
-                    // rather than spinning
+                    // published, rather than one each pace. A look is due every
+                    // millisecond until then, which lets the timer wait rather
+                    // than spinning
                     let mutable backlog = 0
 
                     let pace () : int64 =
