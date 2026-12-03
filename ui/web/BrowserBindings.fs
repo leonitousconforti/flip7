@@ -12,8 +12,8 @@ open System.Runtime.CompilerServices
 open System.Runtime.InteropServices.JavaScript
 open System.Threading.Tasks
 
-// The JavaScript type an argument of a .NET type crosses as: text or a whole
-// number
+// The JavaScript type an argument of a .NET type crosses as: text, a whole
+// number, or true or false
 let private argumentType (type': Type) : JSMarshalerType =
     if type' = typeof<string> then
         JSMarshalerType.String
@@ -22,10 +22,11 @@ let private argumentType (type': Type) : JSMarshalerType =
     elif type' = typeof<bool> then
         JSMarshalerType.Boolean
     else
-        invalidArg (nameof type') $"A function is called with text or whole numbers, not {type'.Name}"
+        invalidArg (nameof type') $"A function is called with text, whole numbers, or true or false, not {type'.Name}"
 
 // The JavaScript type a result of a .NET type crosses as: nothing, text, a
-// promise of nothing, or a promise of text, a whole number or true or false
+// whole number, true or false, or a promise of nothing, text, a whole number or
+// true or false
 let private resultType (type': Type) : JSMarshalerType =
     if type' = typeof<unit> then
         JSMarshalerType.Discard
@@ -46,7 +47,7 @@ let private resultType (type': Type) : JSMarshalerType =
     else
         invalidArg
             (nameof type')
-            $"A function returns nothing, string, Task, Task<string>, Task<int>, or Task<bool>, not {type'.Name}"
+            $"A function returns nothing, string, int, bool, Task, Task<string>, Task<int>, or Task<bool>, not {type'.Name}"
 
 // Every function called so far, bound, by its name. Functions are called from
 // every thread, so the map is a concurrent one
@@ -65,10 +66,11 @@ let private asTruth =
 
 /// A function on globalThis.flip7, by its name, as an F# function of the types
 /// it is given: its arguments are none (unit), one, or a tuple of them, each
-/// text or a whole number, and its result is nothing (unit), text (string), a
-/// promise of nothing (Task), a promise of text (Task<string>), which is null
-/// when it resolves to null, or a promise of a whole number (Task<int>) or of
-/// true or false (Task<bool>). It is bound the first time it is called
+/// text (string), a whole number (int), or true or false (bool), and its result
+/// is nothing (unit), text (string), a whole number (int), true or false
+/// (bool), a promise of nothing (Task), a promise of text (Task<string>), which
+/// is null when it resolves to null, or a promise of a whole number (Task<int>)
+/// or of true or false (Task<bool>). It is bound the first time it is called
 let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
     let isTuple = typeof<ITuple>.IsAssignableFrom typeof<'Arguments>
 
@@ -100,6 +102,8 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
 
             if arguments[index] = typeof<string> then
                 slots[2 + index].ToJS(unbox<string> value)
+            elif arguments[index] = typeof<bool> then
+                slots[2 + index].ToJS(unbox<bool> value)
             else
                 slots[2 + index].ToJS(unbox<int> value)
 
