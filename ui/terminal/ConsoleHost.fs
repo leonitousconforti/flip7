@@ -11,8 +11,9 @@ let private address =
     | address -> address
 
 /// The terminal, drawn on and read from as ConsoleDisplay does, with its games
-/// kept on disk under a directory as ConsolePersistence keeps them, and its
-/// connections to apps on other devices made as ConsolePeers makes them
+/// kept on disk under a directory as ConsolePersistence keeps them, its
+/// connections to apps on other devices made as ConsolePeers makes them, and
+/// text copied as ConsoleClipboard copies it
 let public at (root: string) : Mvu.Host = {
     Display = {
         Show = ConsoleDisplay.Show
@@ -29,7 +30,7 @@ let public at (root: string) : Mvu.Host = {
         Answer = ConsolePeers.Answer
         Address = address
     }
-    Clipboard = { Copy = ConsoleDisplay.Copy }
+    Clipboard = { Copy = ConsoleClipboard.Copy }
 }
 
 /// The terminal, with its games kept under timelines in the current directory
