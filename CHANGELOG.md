@@ -1,4 +1,29 @@
 # Changelog
+## 0.3.6 (2026-12-03)
+
+### Features
+
+#### Catch a timeline store up on a backlog
+
+`Persistence.TimelineStore.CatchUp` takes in the instants before an index as
+soon as each is published, rather than one each ingest delay, such as the game
+so far that a player joining partway through is sent all at once. The pace
+resumes past them.
+
+### Fixes
+
+#### Leave unread games out of the inference list's stats
+
+A game picked in the inference list with no instant that can be read, such as
+one whose first instant is still being written, counts among the games that
+could not be read, as inference itself leaves it out, rather than as a game of
+no rounds that pulls every average down.
+
+#### Page through the inference list by the games it shows
+
+Page Up and Page Down in the list of games to run inference on move by the
+seven games it shows, rather than by fifteen, which skipped games unseen.
+
 ## 0.3.5 (2026-12-02)
 
 ### Features
