@@ -311,6 +311,24 @@ let ``a store tails a timeline that is still being written`` () =
 
     Assert.Equal<(int * bool) list>(expected, afterEachWrite)
 
+// At a pace of a minute, the store would not look for even the first instant
+// before the test gives up on it, so all it takes in is the backlog it is told
+// to catch up on, and nothing past it
+[<Fact>]
+let ``a store takes in a backlog it is told to catch up on at once, and keeps its pace past it`` () =
+    let kept = Kept()
+    let game = gameOf 42 |> played
+    writeAll (Persistence.WriteTimelineLazy kept.Write) game
+
+    use store =
+        new Persistence.TimelineStore(kept.Read, ingestDelayMilliseconds = 60_000L)
+
+    store.CatchUp 10
+    Assert.Equal(10, (awaitSnapshot store (fun snapshot -> snapshot.Count >= 10)).Count)
+
+    Thread.Sleep 200
+    Assert.Equal(10, (answered store.Snapshot).Count)
+
 [<Fact>]
 let ``a store that reads an instant before ingesting it still caches the instants it used most recently`` () =
     let kept = Kept()
