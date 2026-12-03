@@ -6,16 +6,15 @@ module public DeleteScreen
 /// the games picked or what came of deleting them, and the keys that answer
 /// it, takes the place of the caption and the keys
 let public RenderDeletions
-    (games: MultiSelect.Model<string>)
-    (seats: Seats.Model)
+    (picker: MultiSelect.Model<string>)
+    (games: Games.Model)
     (prompt: (string * string) option)
     : string =
-    let count = List.length games.Select.Items
+    let count = List.length picker.Select.Items
     let status =
-        statusLine "delete: newest first" $"{games.Picked.Count} of {count} picked"
+        statusLine "delete: newest first" $"{picker.Picked.Count} of {count} picked"
 
-    let rows =
-        games |> MultiSelect.View width contentRows (Seats.Row games.Select.Items seats)
+    let rows = picker |> MultiSelect.View width contentRows (Games.Row games)
 
     let caption, footer =
         match prompt, count with

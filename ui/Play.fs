@@ -548,8 +548,8 @@ let private aimFooter (aim: Aim) (choice: Player) : string =
 
 let private view (game: string) (model: Model) : string =
     match model.Editor with
-    | Some editor when editor.Help -> Editor.RenderHelp()
-    | Some editor -> Editor.Render editor
+    | Some editor when editor.Help -> RenderEditorHelp()
+    | Some editor -> RenderEditor editor
     | None ->
         let scrubber = model.Scrubber
 

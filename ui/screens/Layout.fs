@@ -1,6 +1,8 @@
 [<AutoOpen>]
 module public Layout
 
+open Flip7
+
 // How many columns every screen is wide
 let internal width = 80
 
@@ -61,3 +63,16 @@ let internal keys (text: string) : string =
 
 let internal hint (text: string) : string =
     text |> centered width |> styled [ Ansi.Dim ]
+
+// What happened at an instant, as the caption under the status, in the style
+// of the kind of event it was
+let internal eventCaption (event: Event) : string =
+    let style =
+        match event with
+        | Busted _ -> [ Ansi.BrightRed ]
+        | Flip7Achieved _ -> [ Ansi.BrightMagenta ]
+        | RoundEnded _ -> [ Ansi.BrightYellow ]
+        | Froze _ -> [ Ansi.BrightCyan ]
+        | _ -> []
+
+    string event |> centered width |> styled style
