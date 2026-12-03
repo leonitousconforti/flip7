@@ -248,6 +248,7 @@ module public Persistence =
     type private TimelineStoreMessage =
         | Read of index: int * reply: AsyncReplyChannel<Result<Instant, exn>>
         | Peek of reply: AsyncReplyChannel<Snapshot>
+        | CatchUp of until: int
 
     /// <summary>
     /// A view of a timeline as it fills, read through readFile, which reads a
@@ -269,8 +270,8 @@ module public Persistence =
     /// storage behind readFile is the only source. With
     /// emitPlayersInSeatedOrder (off by default), every emitted instant lists
     /// its players in the seating order stored by the TableSeated instant that
-    /// opens the timeline, rather than the stored rotation order. Dispose stops
-    /// the agent.
+    /// opens the timeline, rather than the stored rotation order. CatchUp lifts
+    /// the pace for a backlog. Dispose stops the agent.
     /// </summary>
     type public TimelineStore
         (
@@ -310,6 +311,15 @@ module public Persistence =
                     let mutable isComplete = false
                     let mutable roundEnds: int list = []
                     let mutable seating: string list option = None
+
+                    // How many instants to take in as soon as each is
+                    // published, rather than one each pace. A look is due
+                    // every millisecond until then, which lets the timer wait
+                    // rather than spinning
+                    let mutable backlog = 0
+
+                    let pace () : int64 =
+                        if count < backlog then 1L else ingestDelayMilliseconds
 
                     let seatPlayers (instant: Instant) : Instant =
                         match seating with
@@ -379,7 +389,7 @@ module public Persistence =
                             if isComplete then
                                 Timeout.Infinite
                             else
-                                ingestDelayMilliseconds - pacer.ElapsedMilliseconds
+                                pace () - pacer.ElapsedMilliseconds
                                 |> max 0L
                                 |> min (int64 Int32.MaxValue)
                                 |> int
@@ -394,6 +404,7 @@ module public Persistence =
                         | Some(Read(index, channel)) ->
                             let! instant = lookup index
                             instant |> Result.map seatPlayers |> channel.Reply
+                        | Some(CatchUp until) -> backlog <- max backlog until
                         | None -> ()
 
                         match frontier with
@@ -416,7 +427,7 @@ module public Persistence =
                                 count <- count + 1
                         | _ -> ()
 
-                        if pacer.ElapsedMilliseconds >= ingestDelayMilliseconds then
+                        if pacer.ElapsedMilliseconds >= pace () then
                             if frontier.IsNone && not isComplete then
                                 let! isPublished = exists count
 
@@ -438,6 +449,14 @@ module public Persistence =
         /// </summary>
         member _.Read(index: int) : Async<Result<Instant, exn>> =
             agent.PostAndAsyncReply(fun channel -> Read(index, channel))
+
+        /// <summary>
+        /// Takes in the instants before an index as soon as each is published,
+        /// rather than one each ingest delay, such as the game so far that a
+        /// player joining partway through is sent all at once. The pace resumes
+        /// past them.
+        /// </summary>
+        member _.CatchUp(count: int) : unit = agent.Post(CatchUp count)
 
         interface IDisposable with
             member _.Dispose() =
