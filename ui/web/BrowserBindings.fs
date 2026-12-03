@@ -12,29 +12,42 @@ open System.Runtime.CompilerServices
 open System.Runtime.InteropServices.JavaScript
 open System.Threading.Tasks
 
-// The JavaScript type an argument of a .NET type crosses as: text or a whole
-// number
+// The JavaScript type an argument of a .NET type crosses as: text, a whole
+// number, or true or false
 let private argumentType (type': Type) : JSMarshalerType =
     if type' = typeof<string> then
         JSMarshalerType.String
     elif type' = typeof<int> then
         JSMarshalerType.Int32
+    elif type' = typeof<bool> then
+        JSMarshalerType.Boolean
     else
-        invalidArg (nameof type') $"A function is called with text or whole numbers, not {type'.Name}"
+        invalidArg (nameof type') $"A function is called with text, whole numbers, or true or false, not {type'.Name}"
 
-// The JavaScript type a result of a .NET type crosses as: nothing, a promise of
-// nothing, or a promise of text
+// The JavaScript type a result of a .NET type crosses as: nothing, text, a
+// whole number, true or false, or a promise of nothing, text, a whole number or
+// true or false
 let private resultType (type': Type) : JSMarshalerType =
     if type' = typeof<unit> then
         JSMarshalerType.Discard
+    elif type' = typeof<string> then
+        JSMarshalerType.String
+    elif type' = typeof<int> then
+        JSMarshalerType.Int32
+    elif type' = typeof<bool> then
+        JSMarshalerType.Boolean
     elif type' = typeof<Task> then
         JSMarshalerType.Task()
     elif type' = typeof<Task<string>> then
         JSMarshalerType.Task JSMarshalerType.String
     elif type' = typeof<Task<int>> then
         JSMarshalerType.Task JSMarshalerType.Int32
+    elif type' = typeof<Task<bool>> then
+        JSMarshalerType.Task JSMarshalerType.Boolean
     else
-        invalidArg (nameof type') $"A function returns nothing, Task,  Task<string>, or Task<int>, not {type'.Name}"
+        invalidArg
+            (nameof type')
+            $"A function returns nothing, string, int, bool, Task, Task<string>, Task<int>, or Task<bool>, not {type'.Name}"
 
 // Every function called so far, bound, by its name. Functions are called from
 // every thread, so the map is a concurrent one
@@ -48,11 +61,16 @@ let private asText =
 let private asNumber =
     JSMarshalerArgument.ArgumentToManagedCallback<int>(fun slot number -> slot.ToManaged(&number))
 
+let private asTruth =
+    JSMarshalerArgument.ArgumentToManagedCallback<bool>(fun slot truth -> slot.ToManaged(&truth))
+
 /// A function on globalThis.flip7, by its name, as an F# function of the types
 /// it is given: its arguments are none (unit), one, or a tuple of them, each
-/// text or a whole number, and its result is nothing (unit), a promise of
-/// nothing (Task), or a promise of text (Task<string>), which is null when it
-/// resolves to null. It is bound the first time it is called
+/// text (string), a whole number (int), or true or false (bool), and its result
+/// is nothing (unit), text (string), a whole number (int), true or false
+/// (bool), a promise of nothing (Task), a promise of text (Task<string>), which
+/// is null when it resolves to null, or a promise of a whole number (Task<int>)
+/// or of true or false (Task<bool>). It is bound the first time it is called
 let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
     let isTuple = typeof<ITuple>.IsAssignableFrom typeof<'Arguments>
 
@@ -84,12 +102,30 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
 
             if arguments[index] = typeof<string> then
                 slots[2 + index].ToJS(unbox<string> value)
+            elif arguments[index] = typeof<bool> then
+                slots[2 + index].ToJS(unbox<bool> value)
             else
                 slots[2 + index].ToJS(unbox<int> value)
 
         JSFunctionBinding.InvokeJS(function', slots)
 
-        if typeof<'Result> = typeof<Task<string>> then
+        if typeof<'Result> = typeof<string> then
+            let mutable text: string = null
+            slots[1].ToManaged(&text)
+            unbox<'Result>(box text)
+        elif typeof<'Result> = typeof<int> then
+            let mutable number: int = 0
+            slots[1].ToManaged(&number)
+            unbox<'Result>(box number)
+        elif typeof<'Result> = typeof<bool> then
+            let mutable truth: bool = false
+            slots[1].ToManaged(&truth)
+            unbox<'Result>(box truth)
+        elif typeof<'Result> = typeof<Task> then
+            let mutable settled: Task = null
+            slots[1].ToManaged(&settled)
+            unbox<'Result>(box settled)
+        elif typeof<'Result> = typeof<Task<string>> then
             let mutable text: Task<string> = null
             slots[1].ToManaged(&text, asText)
             unbox<'Result>(box text)
@@ -97,9 +133,9 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
             let mutable number: Task<int> = null
             slots[1].ToManaged(&number, asNumber)
             unbox<'Result>(box number)
-        elif typeof<'Result> = typeof<Task> then
-            let mutable settled: Task = null
-            slots[1].ToManaged(&settled)
-            unbox<'Result>(box settled)
+        elif typeof<'Result> = typeof<Task<bool>> then
+            let mutable truth: Task<bool> = null
+            slots[1].ToManaged(&truth, asTruth)
+            unbox<'Result>(box truth)
         else
             Unchecked.defaultof<'Result>
