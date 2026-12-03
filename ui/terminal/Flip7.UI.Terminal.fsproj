@@ -9,6 +9,7 @@
     <Compile Include="ConsoleDisplay.fs" />
     <Compile Include="ConsolePersistence.fs" />
     <Compile Include="ConsolePeers.fs" />
+    <Compile Include="ConsoleClipboard.fs" />
     <Compile Include="ConsoleHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

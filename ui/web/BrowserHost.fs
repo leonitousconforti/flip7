@@ -4,8 +4,9 @@ module public BrowserHost
 let private address: unit -> string = BrowserBindings.Bind "address"
 
 /// The page, drawn on and read from as BrowserDisplay does, with its games kept
-/// in IndexedDB as BrowserPersistence keeps them, and its connections to apps
-/// on other devices made as BrowserPeers makes them
+/// in IndexedDB as BrowserPersistence keeps them, its connections to apps on
+/// other devices made as BrowserPeers makes them, and text copied as
+/// BrowserClipboard copies it
 let public host: Mvu.Host = {
     Display = {
         Show = BrowserDisplay.Show
@@ -22,5 +23,5 @@ let public host: Mvu.Host = {
         Answer = BrowserPeers.Answer
         Address = address ()
     }
-    Clipboard = { Copy = BrowserDisplay.Copy }
+    Clipboard = { Copy = BrowserClipboard.Copy }
 }
