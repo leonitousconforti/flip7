@@ -41,10 +41,9 @@ let public Key (rows: int) (key: System.ConsoleKey) (select: Model<'item>) : Mod
         | _ -> None
 
     match moved with
-    | Some index when last >= 0 -> {
-        select with
-            Choice = Some(List.item (max 0 (min last index)) select.Items)
-      }
+    | Some index when last >= 0 ->
+        let index' = max 0 (min last index)
+        { select with Choice = Some(List.item index' select.Items) }
     | _ -> select
 
 /// Items listed afresh: the choice stays on its item while it is still listed,
