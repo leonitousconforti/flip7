@@ -25,5 +25,6 @@ terminal's through SIPSorcery, set up by codes the players copy and paste.
   else back.
 - `Play.Seat.Guest` seats a guest, `Play.Join` joins a table, and
   `Play.Run` returns no seed when the lobby is left before the game is dealt.
+  `Play.Check` refuses names with line breaks or other control characters.
 - `Mvu.Layers` runs a program over another, as the panels that invite players
   back run over the game.

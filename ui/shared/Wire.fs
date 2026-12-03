@@ -3,16 +3,18 @@
 /// connect them carry each side's session description, compressed, and once
 /// connected the host sends every instant and every question put to a guest,
 /// and the guest sends back its answers. A guest who joins, or comes back,
-/// partway through is sent the game so far first. Every message is a JSON
-/// object named by its type
+/// partway through is sent the game so far first. An instant is sent as the
+/// files Persistence keeps it in, and a question names the players it is
+/// about, whom the guest knows from the instants before it. Every message and
+/// code is lines of text, the first saying what it is
 module public Wire
 
 open System
+open System.Collections.Concurrent
+open System.Globalization
 open System.IO
 open System.IO.Compression
 open System.Text
-open System.Text.Json
-open System.Text.Json.Nodes
 
 open Flip7
 
@@ -20,33 +22,6 @@ open Flip7
 /// from apps of another version, whose messages it might misread
 [<Literal>]
 let public Version = 1
-
-/// A hit or stand the engine asks a person: the round and turn, how many
-/// instants were written before it was asked, which is where it is shown, the
-/// player asked, the others still in the round, those finished this round,
-/// and the decks
-type public Prompt = {
-    Round: uint
-    Turn: uint
-    At: int
-    Player: Player
-    Others: Player list
-    Finished: Player list
-    Deck: Deck
-    Discards: Deck
-}
-
-/// An action card a person has to give to someone: how many instants were
-/// written before it was asked, what is aimed, who aims it, whom at, and the
-/// decks. There is no round or turn here: a targeting decider is not told them
-type public Aim = {
-    At: int
-    Ask: Strategy.Ask
-    Chooser: Player
-    Candidates: Player list
-    Deck: Deck
-    Discards: Deck
-}
 
 /// An invitation to a seat: who sends it, the seat, and the host's offer
 type public Invite = { From: string; Seat: string; Offer: string }
@@ -62,15 +37,21 @@ type public Message =
     /// the game, by the name the app that dealt it keeps it as, and how many
     /// of its instants were kept before then, which are sent next
     | Started of game: string * kept: int
-    /// Host to guests: the instant at an index of the game
-    | Kept of index: int * instant: Instant
+    /// Host to guests: the instant at an index of the game, as the files
+    /// Persistence keeps it in, by their names
+    | Kept of index: int * files: Map<string, string>
     /// Host to guests: the table waits on a person's answer, asked once the
     /// instants before an index were written
     | Asking of at: int * name: string
-    /// Host to a guest: a hit or stand for its seat
-    | Prompted of Prompt
-    /// Host to a guest: an aim for its seat
-    | Aiming of Aim
+    /// Host to a guest: a hit or stand for its seat, asked once the instants
+    /// before an index were written, in a round and turn, of the player named,
+    /// with the others still in the round and those finished this round. It is
+    /// asked in just the state the instant before it holds
+    | Prompted of at: int * round: uint * turn: uint * player: string * others: string list * finished: string list
+    /// Host to a guest: an aim for its seat, asked once the instants before an
+    /// index were written: the card, who aims it, and whom it can go to. It is
+    /// asked partway through a draw, which no instant holds
+    | Aiming of at: int * ask: Strategy.Ask * chooser: string * candidates: string list
     /// Host to guests: news of the table, such as who dropped or came back
     | Notice of text: string
     /// Host to guests: the game is over, or the host left it, with what the
@@ -83,37 +64,94 @@ type public Message =
     /// Guest to host: the guest has left the table
     | Left
 
-// Each takes a value of one type, so JsonValue.Create is that type's own
-// overload, which trimming keeps, rather than its generic one, which needs
-// reflection
-let private text (value: string) : JsonNode = JsonValue.Create value
-let private number (value: int) : JsonNode = JsonValue.Create value
-let private count (value: uint) : JsonNode = JsonValue.Create value
+/// Writes an instant through write, as Persistence keeps it, and answers the
+/// files it is kept in, by their names, once all of it is written: a copy of
+/// each file as it is written, so that a host sends just what it keeps
+let public FilesOf (write: Persistence.InstantFileWriter) (instant: Instant) : Async<Map<string, string>> = async {
+    let files = ConcurrentDictionary<string, string>()
 
-let private texts (values: string list) : JsonNode =
-    values |> List.map text |> List.toArray |> JsonArray :> JsonNode
+    let! _ =
+        Persistence.WriteInstantAsync
+            (fun file contents -> async {
+                do! write file contents
+                files[file.Name] <- contents
+            })
+            instant
+
+    return files |> Seq.map (fun file -> file.Key, file.Value) |> Map.ofSeq
+}
+
+/// Reads an instant back from the files Persistence keeps it in, by their
+/// names, as it reads them through a host
+let public InstantOf (files: Map<string, string>) : Async<Result<Instant, exn>> =
+    Persistence.ReadInstantAsync(fun file -> async { return Map.tryFind file.Name files })
+
+// Text written as lines, read a field at a time: a line, a number on a line,
+// a list as how many it holds and then each on a line of its own, or a text
+// as its length and then itself, over as many lines as it runs. A line holds
+// no line break: names cannot (see Play.Check), and the rest are numbers and
+// words. A text cut short, such as a code pasted in part, does not read
+type private Fields(text: string) =
+    let mutable at = 0
+
+    member _.Line() : string =
+        let ends =
+            match text.IndexOf('\n', at) with
+            | -1 -> text.Length
+            | ends -> ends
+
+        let line = text.Substring(at, ends - at)
+        at <- min text.Length (ends + 1)
+        line
+
+    member fields.Number() : int =
+        Int32.Parse(fields.Line(), NumberStyles.None, CultureInfo.InvariantCulture)
+
+    member fields.Lines() : string list = [ for _ in 1 .. fields.Number() -> fields.Line() ]
+
+    member fields.Text() : string =
+        let length = fields.Number()
+        let text' = text.Substring(at, length)
+        at <- min text.Length (at + length + 1)
+        text'
+
+// Writes fields as Fields reads them
+let private line (value: string) : string list = [ value ]
+let private number (value: int) : string list = [ string value ]
+let private lines (values: string list) : string list = string values.Length :: values
+let private text (value: string) : string list = [ string value.Length; value ]
+let private written (fields: string list list) : string =
+    fields |> List.concat |> String.concat "\n"
 
 // What the codes start with, so that a code can be told from other text
 [<Literal>]
 let private Scheme = "flip7"
 
-// A code's text: a JSON object, deflated and written in base64url, which
-// survives a link's fragment, a chat app and a terminal untouched
-let private encode (json: JsonObject) : string =
-    json["version"] <- number Version
+// A code's text: its fields after the version, deflated and written in
+// base64url, which survives a link's fragment, a chat app and a terminal
+// untouched
+let private encode (fields: string list list) : string =
     use compressed = new MemoryStream()
 
     do
         use deflate = new DeflateStream(compressed, CompressionLevel.SmallestSize)
-        let bytes = Encoding.UTF8.GetBytes(json.ToJsonString())
+        let bytes = Encoding.UTF8.GetBytes(written (number Version :: fields))
         deflate.Write(bytes, 0, bytes.Length)
 
     Scheme + Buffers.Text.Base64Url.EncodeToString(compressed.ToArray())
 
-// The JSON object a code holds, from text that holds the code: a link to the
-// web app with the code after #join=, or the code alone. Whitespace is
-// dropped, so a code copied off a screen in lines reads whole
-let private decode (what: string) (text: string) : Result<JsonElement, string> =
+// What a code of a kind holds, read from text that holds the code: a link to
+// the web app with the code after #join=, or the code alone. Whitespace is
+// dropped, so a code copied off a screen in lines reads whole. A code is its
+// version, the kind of code it is, invite or reply, and then its fields, and
+// other says what is wrong with a code of the other kind
+let private decode
+    (what: string)
+    (kind: string)
+    (other: string)
+    (read: Fields -> 'T)
+    (text: string)
+    : Result<'T, string> =
     let text = String(text |> Seq.filter (Char.IsWhiteSpace >> not) |> Seq.toArray)
 
     let code =
@@ -129,12 +167,16 @@ let private decode (what: string) (text: string) : Result<JsonElement, string> =
         let bytes = Buffers.Text.Base64Url.DecodeFromChars(code.AsSpan(Scheme.Length))
         use deflate = new DeflateStream(new MemoryStream(bytes), CompressionMode.Decompress)
         use reader = new StreamReader(deflate, Encoding.UTF8)
-        use document = JsonDocument.Parse(reader.ReadToEnd())
-        let json = document.RootElement.Clone()
+        let fields = Fields(reader.ReadToEnd())
 
-        match json.TryGetProperty "version" with
-        | true, version when version.GetInt32() = Version -> Ok json
-        | _ -> Error $"that is {what} from another version of flip7, which this one cannot join"
+        if fields.Number() <> Version then
+            Error $"that is {what} from another version of flip7, which this one cannot join"
+        else
+            match fields.Line() with
+            | read' when read' = kind -> Ok(read fields)
+            | "invite"
+            | "reply" -> Error other
+            | _ -> Error $"that is not all of {what} yet"
     with _ ->
         Error $"that is not all of {what} yet"
 
@@ -180,18 +222,16 @@ let private trimmed (description: string) : string =
 
 /// The code of an invitation
 let public InviteCode (invite: Invite) : string =
-    let json = JsonObject()
-    json["from"] <- text invite.From
-    json["seat"] <- text invite.Seat
-    json["offer"] <- text (trimmed invite.Offer)
-    encode json
+    encode [
+        line "invite"
+        line invite.From
+        line invite.Seat
+        text (trimmed invite.Offer)
+    ]
 
 /// The code of a reply
 let public ReplyCode (reply: Reply) : string =
-    let json = JsonObject()
-    json["seat"] <- text reply.Seat
-    json["answer"] <- text (trimmed reply.Answer)
-    encode json
+    encode [ line "reply"; line reply.Seat; text (trimmed reply.Answer) ]
 
 /// A link to the web app that joins with an invitation's code
 let public Link (address: string) (code: string) : string = $"{address}#join={code}"
@@ -199,31 +239,29 @@ let public Link (address: string) (code: string) : string = $"{address}#join={co
 /// Reads an invitation from text holding its code or a link with it, or says
 /// what is wrong with the text
 let public ReadInvite (text: string) : Result<Invite, string> =
-    decode "an invite" text
-    |> Result.bind (fun json ->
-        match json.TryGetProperty "offer" with
-        | true, offer ->
-            Ok {
-                From = json.GetProperty("from").GetString()
-                Seat = json.GetProperty("seat").GetString()
-                Offer = offer.GetString()
-            }
-        | false, _ -> Error "that is a reply, which goes to whoever invited you"
-    )
+    text
+    |> decode
+        "an invite"
+        "invite"
+        "that is a reply, which goes to whoever invited you"
+        (fun fields ->
+            let from = fields.Line()
+            let seat = fields.Line()
+            { From = from; Seat = seat; Offer = fields.Text() }
+        )
 
 /// Reads a reply from text holding its code, or says what is wrong with the
 /// text
 let public ReadReply (text: string) : Result<Reply, string> =
-    decode "a reply" text
-    |> Result.bind (fun json ->
-        match json.TryGetProperty "answer" with
-        | true, answer ->
-            Ok {
-                Seat = json.GetProperty("seat").GetString()
-                Answer = answer.GetString()
-            }
-        | false, _ -> Error "that is the invite you sent, not the reply to it"
-    )
+    text
+    |> decode
+        "a reply"
+        "reply"
+        "that is the invite you sent, not the reply to it"
+        (fun fields ->
+            let seat = fields.Line()
+            { Seat = seat; Answer = fields.Text() }
+        )
 
 let private asks: Strategy.Ask list = [
     Strategy.Ask.WhoToFreeze
@@ -231,151 +269,96 @@ let private asks: Strategy.Ask list = [
     Strategy.Ask.WhoReceivesSecondChance
 ]
 
-// The lines that an event's, a deck's or a hand's own Serialize writes, as an
-// array of them, and back
-let private lines (values: string seq) : JsonNode =
-    values |> Seq.map text |> Seq.toArray |> JsonArray :> JsonNode
-
-let private linesOf (json: JsonElement) : string list = [ for line in json.EnumerateArray() -> line.GetString() ]
-
-// A player as an object with its name, strategy, targeting, firm score and
-// hand, and back
-let private player (player: Player) : JsonNode =
-    let json = JsonObject()
-    json["name"] <- text player.Name
-    json["strategy"] <- text (string player.Strategy)
-    json["targeting"] <- text (string player.Targeting)
-    json["firmScore"] <- count player.FirmScore
-    json["hand"] <- player.Hand |> Hand.Serialize |> lines
-    json
-
-let private playerOf (json: JsonElement) : Player = {
-    Name = json.GetProperty("name").GetString()
-    Strategy = Strategy.Parse(json.GetProperty("strategy").GetString())
-    Targeting = Targeting.Parse(json.GetProperty("targeting").GetString())
-    FirmScore = json.GetProperty("firmScore").GetUInt32()
-    Hand = json.GetProperty "hand" |> linesOf |> Hand.Deserialize
-}
-
-let private players (players: Player list) : JsonNode =
-    players |> List.map player |> List.toArray |> JsonArray :> JsonNode
-
-let private playersOf (json: JsonElement) : Player list =
-    json.EnumerateArray() |> Seq.map playerOf |> List.ofSeq
-
-let private deck (deck: Deck) : JsonNode = deck |> Deck.Serialize |> lines
-
-let private deckOf (json: JsonElement) : Deck = json |> linesOf |> Deck.Deserialize
-
-// An instant as an object with its event, players, deck and discards, and back
-let private instant (instant: Instant) : JsonNode =
-    let json = JsonObject()
-    json["event"] <- instant.Event |> Event.Serialize |> lines
-    json["deck"] <- deck instant.Deck
-    json["discards"] <- deck instant.Discards
-    json["players"] <- players instant.Players
-    json
-
-let private instantOf (json: JsonElement) : Instant = {
-    Event = json.GetProperty "event" |> linesOf |> Event.Deserialize
-    Deck = json.GetProperty "deck" |> deckOf
-    Discards = json.GetProperty "discards" |> deckOf
-    Players = json.GetProperty "players" |> playersOf
-}
-
-/// Converts a message to the JSON Deserialize reads back
+/// Converts a message to the text Deserialize reads back
 let public Serialize (message: Message) : string =
-    let json = JsonObject()
+    let fields =
+        match message with
+        | Seating waiting -> [ line "seating"; lines waiting ]
+        | Started(game, kept) -> [ line "started"; line game; number kept ]
+        | Kept(index, files) -> [
+            line "kept"
+            number index
+            number files.Count
+            for KeyValue(name, contents) in files do
+                line name
+                text contents
+          ]
+        | Asking(at, name) -> [ line "asking"; number at; line name ]
+        | Prompted(at, round, turn, player, others, finished) -> [
+            line "prompted"
+            number at
+            number (int round)
+            number (int turn)
+            line player
+            lines others
+            lines finished
+          ]
+        | Aiming(at, ask, chooser, candidates) -> [
+            line "aiming"
+            number at
+            line (string ask)
+            line chooser
+            lines candidates
+          ]
+        | Notice notice -> [ line "notice"; line notice ]
+        | Ended said -> [ line "ended"; lines said ]
+        | Answered(at, choice) -> [ line "answered"; number at; line (string choice) ]
+        | Aimed(at, name) -> [ line "aimed"; number at; line name ]
+        | Left -> [ line "left" ]
 
-    let fields (kind: string) (pairs: (string * JsonNode) list) =
-        json["type"] <- text kind
+    written fields
 
-        for name, value in pairs do
-            json[name] <- value
-
-    match message with
-    | Seating waiting -> fields "seating" [ "waiting", texts waiting ]
-    | Started(game, kept) -> fields "started" [ "game", text game; "kept", number kept ]
-    | Kept(index, kept) -> fields "kept" [ "index", number index; "instant", instant kept ]
-    | Asking(at, name) -> fields "asking" [ "at", number at; "name", text name ]
-    | Prompted prompt ->
-        fields "prompted" [
-            "at", number prompt.At
-            "round", count prompt.Round
-            "turn", count prompt.Turn
-            "player", player prompt.Player
-            "others", players prompt.Others
-            "finished", players prompt.Finished
-            "deck", deck prompt.Deck
-            "discards", deck prompt.Discards
-        ]
-    | Aiming aim ->
-        fields "aiming" [
-            "at", number aim.At
-            "ask", text (string aim.Ask)
-            "chooser", player aim.Chooser
-            "candidates", players aim.Candidates
-            "deck", deck aim.Deck
-            "discards", deck aim.Discards
-        ]
-    | Notice notice -> fields "notice" [ "text", text notice ]
-    | Ended said -> fields "ended" [ "said", texts said ]
-    | Answered(at, choice) -> fields "answered" [ "at", number at; "choice", text (string choice) ]
-    | Aimed(at, name) -> fields "aimed" [ "at", number at; "name", text name ]
-    | Left -> fields "left" []
-
-    json.ToJsonString()
-
-/// Reads a message back from the JSON Serialize writes, or says why it cannot
+/// Reads a message back from the text Serialize writes, or says why it cannot
 let public Deserialize (message: string) : Result<Message, string> =
     try
-        use document = JsonDocument.Parse message
-        let json = document.RootElement
-        let field (name: string) = json.GetProperty name
-        let texts (name: string) = [ for value in (field name).EnumerateArray() -> value.GetString() ]
+        let fields = Fields message
 
-        match (field "type").GetString() with
-        | "seating" -> Ok(Seating(texts "waiting"))
-        | "started" -> Ok(Started((field "game").GetString(), (field "kept").GetInt32()))
-        | "kept" -> Ok(Kept((field "index").GetInt32(), instantOf (field "instant")))
-        | "asking" -> Ok(Asking((field "at").GetInt32(), (field "name").GetString()))
+        match fields.Line() with
+        | "seating" -> Ok(Seating(fields.Lines()))
+        | "started" ->
+            let game = fields.Line()
+            Ok(Started(game, fields.Number()))
+        | "kept" ->
+            let index = fields.Number()
+
+            let files = [
+                for _ in 1 .. fields.Number() do
+                    let name = fields.Line()
+                    name, fields.Text()
+            ]
+
+            Ok(Kept(index, Map.ofList files))
+        | "asking" ->
+            let at = fields.Number()
+            Ok(Asking(at, fields.Line()))
         | "prompted" ->
-            Ok(
-                Prompted {
-                    Round = (field "round").GetUInt32()
-                    Turn = (field "turn").GetUInt32()
-                    At = (field "at").GetInt32()
-                    Player = playerOf (field "player")
-                    Others = playersOf (field "others")
-                    Finished = playersOf (field "finished")
-                    Deck = deckOf (field "deck")
-                    Discards = deckOf (field "discards")
-                }
-            )
+            let at = fields.Number()
+            let round = fields.Number()
+            let turn = fields.Number()
+            let player = fields.Line()
+            let others = fields.Lines()
+            Ok(Prompted(at, uint round, uint turn, player, others, fields.Lines()))
         | "aiming" ->
-            let ask = (field "ask").GetString()
+            let at = fields.Number()
+            let ask = fields.Line()
 
             match asks |> List.tryFind (fun candidate -> string candidate = ask) with
             | None -> Error $"no card is aimed as {ask}"
             | Some ask ->
-                Ok(
-                    Aiming {
-                        At = (field "at").GetInt32()
-                        Ask = ask
-                        Chooser = playerOf (field "chooser")
-                        Candidates = playersOf (field "candidates")
-                        Deck = deckOf (field "deck")
-                        Discards = deckOf (field "discards")
-                    }
-                )
-        | "notice" -> Ok(Notice((field "text").GetString()))
-        | "ended" -> Ok(Ended(texts "said"))
+                let chooser = fields.Line()
+                Ok(Aiming(at, ask, chooser, fields.Lines()))
+        | "notice" -> Ok(Notice(fields.Line()))
+        | "ended" -> Ok(Ended(fields.Lines()))
         | "answered" ->
-            match (field "choice").GetString() with
-            | "Hit" -> Ok(Answered((field "at").GetInt32(), Strategy.Hit))
-            | "Stand" -> Ok(Answered((field "at").GetInt32(), Strategy.Stand))
+            let at = fields.Number()
+
+            match fields.Line() with
+            | "Hit" -> Ok(Answered(at, Strategy.Hit))
+            | "Stand" -> Ok(Answered(at, Strategy.Stand))
             | choice -> Error $"{choice} is neither a hit nor a stand"
-        | "aimed" -> Ok(Aimed((field "at").GetInt32(), (field "name").GetString()))
+        | "aimed" ->
+            let at = fields.Number()
+            Ok(Aimed(at, fields.Line()))
         | "left" -> Ok Left
         | kind -> Error $"no message is of type {kind}"
     with error ->
