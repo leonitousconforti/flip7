@@ -88,6 +88,20 @@ type public InferenceArgs =
             match this with
             | InferenceArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
 
+[<RequireQualifiedAccess>]
+type public BenchmarkArgs =
+    | [<MainCommand; ExactlyOnce>] File of file: string
+    | [<Unique>] Deals of deals: int
+    | [<Unique>] Seed of seed: int
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | BenchmarkArgs.File _ ->
+                "an F# script that defines hitOrStand, a System.Random -> Strategy.HitOrStandDecider, and may define target, a System.Random -> Strategy.TargetDecider, to aim its cards"
+            | BenchmarkArgs.Deals _ -> $"how many deals each table plays; {Benchmark.DefaultDeals} when not given"
+            | BenchmarkArgs.Seed _ -> "seed for the deals, so the run is reproducible; drawn and shown when not given"
+
 type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
@@ -96,6 +110,7 @@ type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Inference of ParseResults<InferenceArgs>
     | [<CliPrefix(CliPrefix.None)>] Export of ParseResults<ExportArgs>
     | [<CliPrefix(CliPrefix.None)>] Import of ParseResults<ImportArgs>
+    | [<CliPrefix(CliPrefix.None)>] Benchmark of ParseResults<BenchmarkArgs>
 
     interface IArgParserTemplate with
         member this.Usage =
@@ -110,6 +125,8 @@ type public Arguments =
                 "list the recorded games, with who was seated at each, to save any of them as a zip in the downloads folder"
             | Import _ ->
                 "list the games of a zip, with who was seated at each and whether it is recorded already, to record any of them under timelines"
+            | Benchmark _ ->
+                "play an F# strategy file at tables of bots, each deal twice from one seed, by the file and then by expected value play, to see how much more often it wins"
 
 let private parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
@@ -143,7 +160,7 @@ let main args =
         ArgumentParser.Create<Arguments>(
             programName = "flip7",
             helpTextMessage =
-                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, export some as a zip, import some from one, or delete some.",
+                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, export some as a zip, import some from one, delete some, or benchmark an F# strategy file saved in your downloads.",
             errorHandler = ProcessExiter()
         )
 
@@ -203,6 +220,23 @@ let main args =
     | Some(Import import) ->
         let zip = import.TryGetResult <@ ImportArgs.Zip @> |> Option.map Path.GetFullPath
         withConsole (Import.Run ConsoleHost.host zip)
+        0
+    | Some(Benchmark benchmark) ->
+        let path = benchmark.GetResult BenchmarkArgs.File
+
+        let source =
+            try
+                File.ReadAllText path
+            with error ->
+                benchmark.Raise $"could not read {path}: {error.Message}"
+
+        let deals = benchmark.TryGetResult BenchmarkArgs.Deals
+        let seed = benchmark.TryGetResult BenchmarkArgs.Seed
+
+        if deals |> Option.exists (fun deals -> deals < 1) then
+            benchmark.Raise "a table plays at least one deal"
+
+        withConsole (Benchmark.Run ConsoleHost.host (Some(Path.GetFileName path, source)) deals seed)
         0
     | None ->
         withConsole (Main.Run ConsoleHost.host)

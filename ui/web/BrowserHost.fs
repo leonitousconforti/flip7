@@ -2,8 +2,9 @@ module public BrowserHost
 
 /// The page, drawn on and read from as BrowserDisplay does, with its games kept
 /// in IndexedDB as BrowserPersistence keeps them, the files it hands over
-/// downloaded as BrowserDownloads has them downloaded, and the files it takes
-/// in dropped on it or chosen as BrowserUploads takes them
+/// downloaded as BrowserDownloads has them downloaded, the files it takes in
+/// dropped on it or chosen as BrowserUploads takes them, and strategy files
+/// compiled as BrowserCompiler compiles them
 let public host: Mvu.Host = {
     Display = {
         Show = BrowserDisplay.Show
@@ -20,4 +21,5 @@ let public host: Mvu.Host = {
         Uploads = BrowserUploads.Uploads
         Upload = BrowserUploads.Upload
     }
+    Compiler = { Compile = BrowserCompiler.Compile }
 }

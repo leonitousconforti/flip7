@@ -18,6 +18,7 @@
     <Compile Include="components/Players.fs" />
     <Compile Include="components/Editor.fs" />
 
+    <Compile Include="shared/StrategyFile.fs" />
 
     <Compile Include="screens/Layout.fs" />
     <Compile Include="screens/ReplayScreen.fs" />
@@ -30,6 +31,7 @@
     <Compile Include="screens/MenuScreen.fs" />
     <Compile Include="screens/ReplayListScreen.fs" />
     <Compile Include="screens/SeatingScreen.fs" />
+    <Compile Include="screens/BenchmarkScreen.fs" />
 
     <Compile Include="Replay.fs" />
     <Compile Include="ReplayList.fs" />
@@ -39,6 +41,7 @@
     <Compile Include="Export.fs" />
     <Compile Include="Import.fs" />
     <Compile Include="Inference.fs" />
+    <Compile Include="Benchmark.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
 
