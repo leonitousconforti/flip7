@@ -26,4 +26,14 @@
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
+  <!-- A deterministic build maps the repository to /_/, which the F# compiler
+       writes into the PDB as /_//src/Card.fs, keeping the separator it
+       replaces, while the DLL names the declarations /_/src/Card.fs, so an
+       editor cannot match the two to go to a definition through Source Link.
+       The same root mapped to /_ takes the place of the SDK's mapping, since
+       F# keeps a single mapping for each root -->
+  <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true'">
+    <PathMap>$(MSBuildThisFileDirectory)=/_</PathMap>
+  </PropertyGroup>
+
 </Project>

@@ -18,6 +18,11 @@
          11.0.101: 11.0.100 is unlisted and has no Async.Await. The terminal app and the tests keep
          the SDK's. -->
     <FSharpCoreImplicitPackageVersion>11.0.101</FSharpCoreImplicitPackageVersion>
+    <!-- The PDB goes in the package too, beside the DLL, which is where an
+         editor looks for it to go to a definition through Source Link, and
+         where Ionide's looks alone. The symbols package still carries it for
+         debuggers that fetch from a symbol server -->
+    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pdb</AllowedOutputExtensionsInPackageBuildOutputFolder>
   </PropertyGroup>
 
   <ItemGroup>
