@@ -23,11 +23,20 @@
     <Compile Include="OracleTests.fs" />
     <Compile Include="AimTests.fs" />
     <Compile Include="SageTests.fs" />
+    <Compile Include="BenchmarkTests.fs" />
+    <Compile Include="StrategyFileTests.fs" />
     <Compile Include="PropertyTests.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\src\Flip7.fsproj" />
+    <ProjectReference Include="..\ui\Flip7.UI.fsproj" />
+    <ProjectReference Include="..\ui\compiler\Flip7.UI.Compiler.fsproj" />
+  </ItemGroup>
+
+  <!-- The example strategy file, which the tests compile -->
+  <ItemGroup>
+    <None Include="..\strategies\careful.fsx" Link="strategies\careful.fsx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

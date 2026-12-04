@@ -1,6 +1,7 @@
 import { dotnet } from "dotnet";
 import { createTerminal } from "./terminal.js";
 
+import * as compiler from "./compiler.js";
 import * as downloads from "./downloads.js";
 import * as storage from "./storage.js";
 import * as uploads from "./uploads.js";
@@ -21,6 +22,7 @@ declare global {
         download(name: string, bytes: Uint8Array<ArrayBuffer>): void;
         uploads(accept: string): Promise<string>;
         upload(accept: string, name: string): Promise<string | null>;
+        compilerFiles(): Promise<string>;
     };
 }
 
@@ -37,6 +39,7 @@ globalThis.flip7 = {
     download: downloads.download,
     uploads: uploads.uploads,
     upload: uploads.upload,
+    compilerFiles: compiler.compilerFiles,
 };
 
 // Ask that the games kept survive the browser running short of space
@@ -49,7 +52,7 @@ navigator.storage?.persist?.();
 // waits), and a few to spare
 const threads = Math.min(navigator.hardwareConcurrency || 4, 16);
 
-const { runMain } = await dotnet
+const runtime = await dotnet
     .withConfig({
         pthreadPoolInitialSize: threads + 10,
         pthreadPoolUnusedSize: 1,
@@ -57,4 +60,5 @@ const { runMain } = await dotnet
     .withEnvironmentVariable("FLIP7_THREADS", String(threads))
     .create();
 
-await runMain();
+compiler.started(runtime);
+await runtime.runMain();
