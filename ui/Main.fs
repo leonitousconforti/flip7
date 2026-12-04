@@ -340,6 +340,7 @@ type private Next =
     | Exporting
     | Importing
     | Deleting
+    | Benchmarking
 
 // Where an option of the menu leads: to a screen of the menu's own, or
 // straight to something run once the menu is left
@@ -373,6 +374,7 @@ let private options = [
     Runs Inferring, "run inference", "read how everyone plays in the games you pick"
     Runs Exporting, "export games", "pick games kept here to save as a zip in your downloads"
     Runs Importing, "import games", "pick games from a zip to keep here"
+    Runs Benchmarking, "benchmark a strategy", "play an F# strategy file at tables of bots"
     Runs Deleting, "delete games", "pick games kept here to delete for good"
 ]
 
@@ -449,9 +451,9 @@ let private view (model: Model) : string =
 /// people, Sage and bots, simulate one at a table of bots playing the
 /// strategies picked, replay a game the host keeps, picked from a list of them
 /// with who was seated at each, run inference on some of them, to read how
-/// everyone plays, export some as a zip, import some from one, or delete some.
-/// Once whatever the menu led to is quit, the menu is back, until the menu
-/// itself is quit
+/// everyone plays, export some as a zip, import some from one, delete some,
+/// or benchmark an F# strategy file at tables of bots. Once whatever the menu
+/// led to is quit, the menu is back, until the menu itself is quit
 let public Run (host: Mvu.Host) : Async<unit> =
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
@@ -488,6 +490,9 @@ let public Run (host: Mvu.Host) : Async<unit> =
                         return Ok []
                     | Deleting ->
                         do! Delete.Run host
+                        return Ok []
+                    | Benchmarking ->
+                        do! Benchmark.Run host None None None
                         return Ok []
                     | Simulating players ->
                         do! Simulate.Run host players None None None

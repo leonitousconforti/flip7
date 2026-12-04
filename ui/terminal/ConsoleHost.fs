@@ -2,8 +2,9 @@ module public ConsoleHost
 
 /// The terminal, drawn on and read from as ConsoleDisplay does, with its games
 /// kept on disk under a directory as ConsolePersistence keeps them, the files
-/// it hands over saved among the downloads as ConsoleDownloads saves them, and
-/// the files it takes in found there as ConsoleUploads finds them
+/// it hands over saved among the downloads as ConsoleDownloads saves them, the
+/// files it takes in found there as ConsoleUploads finds them, and strategy
+/// files compiled as ConsoleCompiler compiles them
 let public at (root: string) : Mvu.Host = {
     Display = {
         Show = ConsoleDisplay.Show
@@ -20,6 +21,7 @@ let public at (root: string) : Mvu.Host = {
         Uploads = ConsoleUploads.Uploads
         Upload = ConsoleUploads.Upload
     }
+    Compiler = { Compile = ConsoleCompiler.Compile }
 }
 
 /// The terminal, with its games kept under timelines in the current directory
