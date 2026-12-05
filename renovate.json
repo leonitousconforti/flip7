@@ -92,7 +92,7 @@
             "automerge": false
         },
         {
-            "description": "Never automerge the .NET SDK in global.json: the nix flake pins dotnet-sdk_10, so the dev shell breaks until nixpkgs ships the same patch",
+            "description": "Never automerge the .NET SDK in global.json: the nix flake pins sdk_11_0-bin, so the dev shell breaks until nixpkgs ships the same patch",
             "matchManagers": [
                 "nuget"
             ],

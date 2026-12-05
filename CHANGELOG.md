@@ -1,4 +1,35 @@
 # Changelog
+## 0.4.1 (2026-12-04)
+
+### Features
+
+#### Continue a game from its instants
+
+`Observation.ContinueWith` continues a game from the instants it has played so
+far, as `Timeline.ContinueWith` does from a seating and the state of a round,
+which it works out from them: the round, the turns everyone has taken in it,
+who is still in it, who has finished, and the decks. Continued from the end of
+a round it deals the next one, from a flip7 it scores the round, and a game
+that is over continues with nothing.
+
+### Fixes
+
+#### Go to Flip7's source from an editor
+
+The package carries its PDB beside the DLL, and the PDB names each source file
+as the DLL names the declarations in it, so going to a definition in Flip7 from
+an editor, Ionide in VS Code among them, opens the source the package was built
+from through Source Link.
+
+## 0.4.0 (2026-12-03)
+
+### Breaking Changes
+
+#### Target .NET 11
+
+The package targets .NET 11 rather than .NET 10, so a project needs .NET 11 to
+use it. The terminal app runs on .NET 11 too, as the web app already did.
+
 ## 0.3.6 (2026-12-03)
 
 ### Features

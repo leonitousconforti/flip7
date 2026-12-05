@@ -12,7 +12,7 @@ Set Padding 40
 Set Theme "Catppuccin Mocha"
 
 Hide
-Type "ui/terminal/bin/Release/net10.0/Flip7.UI.Terminal play You --seed 5 --pace 350"
+Type "ui/terminal/bin/Release/net11.0/Flip7.UI.Terminal play You --seed 5 --pace 350"
 Enter
 Sleep 5
 Show

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <WarnOn>3390</WarnOn>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <FsDocsLicenseLink>https://github.com/leonitousconforti/flip7/blob/main/LICENSE</FsDocsLicenseLink>
     <FsDocsReleaseNotesLink>https://github.com/leonitousconforti/flip7/blob/main/CHANGELOG.md</FsDocsReleaseNotesLink>
@@ -18,6 +18,11 @@
          11.0.101: 11.0.100 is unlisted and has no Async.Await. The terminal app and the tests keep
          the SDK's. -->
     <FSharpCoreImplicitPackageVersion>11.0.101</FSharpCoreImplicitPackageVersion>
+    <!-- The PDB goes in the package too, beside the DLL, which is where an
+         editor looks for it to go to a definition through Source Link, and
+         where Ionide's looks alone. The symbols package still carries it for
+         debuggers that fetch from a symbol server -->
+    <AllowedOutputExtensionsInPackageBuildOutputFolder>$(AllowedOutputExtensionsInPackageBuildOutputFolder);.pdb</AllowedOutputExtensionsInPackageBuildOutputFolder>
   </PropertyGroup>
 
   <ItemGroup>

@@ -681,3 +681,52 @@ module public Observation =
     /// </summary>
     let public FromTimelines (timelines: Timeline seq) : AsyncSeq<Observation> =
         timelines |> AsyncSeq.ofSeq |> AsyncSeq.collect FromTimeline
+
+    /// <summary>
+    /// Continues a game from the instants it has played so far, oldest first,
+    /// with Timeline.ContinueWith, as the engine played on from the last of
+    /// them: the first instant's seating, the round and the turns everyone has
+    /// taken in it as the scan counts them, the players the last instant shows
+    /// still in the round, the next to act at the head, those it shows
+    /// finished, and its decks. A round the last instant ends goes on to the
+    /// next, one seat further round the table, a round a flip7 ends is scored
+    /// next, and a game already over continues with nothing. The engine yields
+    /// every instant of a card it draws once the card is resolved, so a game is
+    /// continued from between them: continued from partway through a deal3's,
+    /// the cards its target set aside stay parked in their hand until the round
+    /// ends. Every question shows its decider the instants given followed by
+    /// every instant the continuation made before it, and the timeline yields
+    /// only the continuation's own. No instants at all are refused with an
+    /// ArgumentException.
+    /// </summary>
+    let public ContinueWith (random: System.Random) (decide: Strategy.Decider) (instants: Instant list) : Timeline =
+        match instants with
+        | [] -> invalidArg (nameof instants) "A game is continued from the instants it has played, at least the first"
+        | seated :: _ ->
+            let last = List.last instants
+            let scan =
+                instants |> List.fold (fun scan instant -> Observe scan instant |> fst) Start
+
+            let over =
+                last.Event.IsRoundEnded
+                && last.Players |> List.exists (fun player -> player.FirmScore >= 200u)
+
+            if over then
+                AsyncSeq.empty
+            else
+                let active, finished =
+                    match last.Event, last.Players with
+                    | RoundEnded _, leader :: rest -> rest @ [ leader ], []
+                    | Flip7Achieved _, players -> [], players
+                    | _, players -> players |> List.partition (InRound scan)
+
+                Timeline.ContinueWith
+                    random
+                    decide
+                    instants
+                    (seated.Players |> List.map (fun player -> player.Name))
+                    (RoundOf scan)
+                    (TurnsTaken scan)
+                    active
+                    finished
+                    (last.Deck, last.Discards)
