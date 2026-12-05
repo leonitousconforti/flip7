@@ -24,6 +24,7 @@
     <Compile Include="screens/PlayScreen.fs" />
     <Compile Include="screens/EditorScreen.fs" />
     <Compile Include="screens/DeleteScreen.fs" />
+    <Compile Include="screens/ExportScreen.fs" />
     <Compile Include="screens/InferenceScreen.fs" />
     <Compile Include="screens/MenuScreen.fs" />
     <Compile Include="screens/ReplayListScreen.fs" />
@@ -34,6 +35,7 @@
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />
+    <Compile Include="Export.fs" />
     <Compile Include="Inference.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>

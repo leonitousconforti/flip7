@@ -61,6 +61,15 @@ type public DeleteArgs =
             | DeleteArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
 
 [<RequireQualifiedAccess>]
+type public ExportArgs =
+    | [<MainCommand; Unique>] Directory of directory: string
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | ExportArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
+
+[<RequireQualifiedAccess>]
 type public InferenceArgs =
     | [<MainCommand; Unique>] Directory of directory: string
 
@@ -75,6 +84,7 @@ type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
     | [<CliPrefix(CliPrefix.None)>] Delete of ParseResults<DeleteArgs>
     | [<CliPrefix(CliPrefix.None)>] Inference of ParseResults<InferenceArgs>
+    | [<CliPrefix(CliPrefix.None)>] Export of ParseResults<ExportArgs>
 
     interface IArgParserTemplate with
         member this.Usage =
@@ -85,6 +95,8 @@ type public Arguments =
             | Delete _ -> "list the recorded games, with who was seated at each, to delete any of them"
             | Inference _ ->
                 "list the recorded games, with who was seated at each and their stats, to read how everyone plays in any of them"
+            | Export _ ->
+                "list the recorded games, with who was seated at each, to save any of them as a zip in the downloads folder"
 
 let private parseSimulatePlayers (simulate: ParseResults<SimulateArgs>) =
     simulate.GetResults <@ SimulateArgs.Player @>
@@ -118,7 +130,7 @@ let main args =
         ArgumentParser.Create<Arguments>(
             programName = "flip7",
             helpTextMessage =
-                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, or delete some.",
+                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, export some as a zip, or delete some.",
             errorHandler = ProcessExiter()
         )
 
@@ -169,6 +181,11 @@ let main args =
         let root = inference.GetResult(InferenceArgs.Directory, defaultValue = "timelines")
         let host = ConsoleHost.at root
         host |> Inference.Run |> withConsole
+        0
+    | Some(Export export) ->
+        let root = export.GetResult(ExportArgs.Directory, defaultValue = "timelines")
+        let host = ConsoleHost.at root
+        host |> Export.Run |> withConsole
         0
     | None ->
         withConsole (Main.Run ConsoleHost.host)

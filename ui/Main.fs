@@ -337,6 +337,7 @@ type private Next =
     | Inferring
     | Playing of seats: Play.Seat list
     | Simulating of players: (string * Strategy * Targeting) list
+    | Exporting
     | Deleting
 
 // Where an option of the menu leads: to a screen of the menu's own, or
@@ -369,6 +370,7 @@ let private options = [
     Shows Screen.SimulateTable, "simulate a game", "watch bots play the strategies you pick"
     Runs Replaying, "replay a game", "scrub through a game kept here"
     Runs Inferring, "run inference", "read how everyone plays in the games you pick"
+    Runs Exporting, "export games", "pick games kept here to save as a zip in your downloads"
     Runs Deleting, "delete games", "pick games kept here to delete for good"
 ]
 
@@ -445,8 +447,8 @@ let private view (model: Model) : string =
 /// people, Sage and bots, simulate one at a table of bots playing the
 /// strategies picked, replay a game the host keeps, picked from a list of them
 /// with who was seated at each, run inference on some of them, to read how
-/// everyone plays, or delete some. Once whatever the menu led to is quit, the
-/// menu is back, until the menu itself is quit
+/// everyone plays, export some as a zip, or delete some. Once whatever the menu
+/// led to is quit, the menu is back, until the menu itself is quit
 let public Run (host: Mvu.Host) : Async<unit> =
     let rec visit (model: Model) : Async<unit> = async {
         let! model, () =
@@ -474,6 +476,9 @@ let public Run (host: Mvu.Host) : Async<unit> =
                         return Ok []
                     | Inferring ->
                         do! Inference.Run host
+                        return Ok []
+                    | Exporting ->
+                        do! Export.Run host
                         return Ok []
                     | Deleting ->
                         do! Delete.Run host
