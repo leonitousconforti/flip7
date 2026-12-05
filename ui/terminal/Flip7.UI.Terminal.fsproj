@@ -10,12 +10,14 @@
     <Compile Include="ConsolePersistence.fs" />
     <Compile Include="ConsoleDownloads.fs" />
     <Compile Include="ConsoleUploads.fs" />
+    <Compile Include="ConsoleCompiler.fs" />
     <Compile Include="ConsoleHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
+    <ProjectReference Include="..\compiler\Flip7.UI.Compiler.fsproj" />
   </ItemGroup>
 
   <ItemGroup>

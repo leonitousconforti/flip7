@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="StrategyCompiler.fs" />
+  </ItemGroup>
+
+  <!-- Referenced for what a strategy file compiles against rather than for any
+       code here: see EmbedStrategyReferences -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Flip7.fsproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Compiler.Service" Version="43.13.101" />
+  </ItemGroup>
+
+  <!-- What a strategy file compiles against, carried inside this assembly so
+       that the compiler reads it from memory wherever the apps run, a browser
+       having no files to point it at and a single-file app keeping its own out
+       of reach: the framework's reference assemblies, and the FSharp.Core,
+       Flip7 and AsyncSeq the apps run with. Added once the references are
+       resolved and before resources are named, so they embed like any other -->
+  <Target Name="EmbedStrategyReferences" AfterTargets="ResolveAssemblyReferences" BeforeTargets="PrepareResources">
+    <ItemGroup>
+      <_StrategyReference Include="@(ReferencePath)" Condition="'%(ReferencePath.FrameworkReferenceName)' == 'Microsoft.NETCore.App' or '%(ReferencePath.Filename)' == 'FSharp.Core' or '%(ReferencePath.Filename)' == 'Flip7' or '%(ReferencePath.Filename)' == 'FSharp.Control.AsyncSeq'" />
+      <EmbeddedResource Include="@(_StrategyReference)" LogicalName="references/%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
+    </ItemGroup>
+  </Target>
+
+</Project>
