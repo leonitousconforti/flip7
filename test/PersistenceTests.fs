@@ -248,6 +248,111 @@ let ``games zipped keep each file as it was kept, at game/index/file, and a game
     Assert.Equal<(string * string) list>(files, entries)
     Assert.Equal<string list>([ "garbled"; "empty" ], unread)
 
+// A zip of files, each by its path in it
+let private zipOf (files: (string * string) list) : byte array =
+    use stream = new MemoryStream()
+
+    do
+        use zip = new ZipArchive(stream, ZipArchiveMode.Create, true)
+
+        for path, text in files do
+            use entry = new StreamWriter(zip.CreateEntry(path).Open())
+            entry.Write text
+
+    stream.ToArray()
+
+[<Fact>]
+let ``games zipped open again as they were kept, in order of their names`` () =
+    let whole, start = Kept(), Kept()
+    writeAll (Persistence.WriteTimelineLazy whole.Write) (gameOf 1 |> played)
+    writeAll (Persistence.WriteTimelineLazy start.Write) (gameOf 2 |> AsyncSeq.truncate 10 |> played)
+    let games = Map [ "whole", whole; "start", start ]
+
+    let zip =
+        Persistence.Zip.Make (fun game -> games[game].Read) [ "whole"; "start" ]
+        |> Async.RunSynchronously
+        |> fst
+        |> Persistence.Zip.Open(fun _ -> true)
+
+    Assert.Equal<string list>([ "start"; "whole" ], zip.Games)
+
+    for game, kept in [ "whole", whole; "start", start ] do
+        for index in kept.Instants do
+            for file in twoSeatFiles do
+                Assert.Equal<string option>(
+                    Some(textOf kept index file),
+                    Persistence.Zip.Read zip game index file |> Async.RunSynchronously
+                )
+
+    Assert.Equal<Map<string, Result<Instant list, string>>>(
+        Map [ "start", Ok(readBack start); "whole", Ok(readBack whole) ],
+        Persistence.Zip.Timelines zip |> Async.RunSynchronously
+    )
+
+[<Fact>]
+let ``a zip opens to the files of the games in it under any folders, passing over anything else`` () =
+    let kept = Kept()
+    writeAll (Persistence.WriteTimelineLazy kept.Write) (gameOf 4 |> AsyncSeq.truncate 1 |> played)
+
+    // The files of the instant kept, each at the path given its name
+    let instantAt (path: string -> string) = [ for file in twoSeatFiles -> path file.Name, textOf kept 0 file ]
+
+    let zip =
+        zipOf [
+            // A game under a folder, and one written with backslashes
+            yield! instantAt (fun file -> $"games/one/0/{file}")
+            yield! instantAt (fun file -> $"two\\0\\{file}")
+            // A folder not taken for a game's, and folders not named for an
+            // instant's index as one is written
+            yield! instantAt (fun file -> $"other/0/{file}")
+            yield! instantAt (fun file -> $"games/one/00/{file}")
+            yield! instantAt (fun file -> $"games/one/first/{file}")
+            // A file not named as an instant's files are, and one not in an
+            // instant's folder
+            "games/one/0/notes.txt", "notes"
+            "games/one/event.txt", "event"
+        ]
+        |> Persistence.Zip.Open(fun name -> name <> "other")
+
+    Assert.Equal<string list>([ "one"; "two" ], zip.Games)
+    Assert.Equal(2 * twoSeatFiles.Length, zip.Files.Count)
+
+    Assert.Equal<Map<string, Result<Instant list, string>>>(
+        Map [ "one", Ok(readBack kept); "two", Ok(readBack kept) ],
+        Persistence.Zip.Timelines zip |> Async.RunSynchronously
+    )
+
+[<Fact>]
+let ``a zip with no game in it, or a file too big to be a game's, does not open`` () =
+    let refused (files: (string * string) list) =
+        Assert.Throws<InvalidDataException>(fun () -> zipOf files |> Persistence.Zip.Open(fun _ -> true) |> ignore)
+        |> ignore
+
+    refused []
+    refused [ "notes.txt", "notes" ]
+    refused [ "one/0/event.txt", String('x', 64 * 1024 + 1) ]
+
+[<Fact>]
+let ``a game of a zip that cannot be read says why`` () =
+    let kept = Kept()
+    writeAll (Persistence.WriteTimelineLazy kept.Write) (gameOf 5 |> AsyncSeq.truncate 2 |> played)
+
+    // A game whose first instant keeps no deck, and one kept from its second
+    // instant on
+    let zip =
+        zipOf [
+            for file in twoSeatFiles do
+                if file <> Persistence.InstantFile.Deck then
+                    $"nodeck/0/{file.Name}", textOf kept 0 file
+
+                $"late/1/{file.Name}", textOf kept 1 file
+        ]
+        |> Persistence.Zip.Open(fun _ -> true)
+
+    let timelines = Persistence.Zip.Timelines zip |> Async.RunSynchronously
+    Assert.Equal<Result<Instant list, string>>(Error "The instant keeps no deck.txt", timelines["nodeck"])
+    Assert.Equal<Result<Instant list, string>>(Error "no instant of it is kept", timelines["late"])
+
 // ---- TimelineStore ----
 
 // How long a store may take to answer, or to catch up with what is kept, before

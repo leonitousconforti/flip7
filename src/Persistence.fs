@@ -204,12 +204,29 @@ module public Persistence =
         })
 
     /// <summary>
+    /// A zip of games opened: the text of each file of each instant of each
+    /// game in it.
+    /// </summary>
+    type public Zip = {
+        /// <summary>
+        /// The games in it, in order of their names.
+        /// </summary>
+        Games: string list
+        /// <summary>
+        /// The text of each file of each instant of each game in it, by the
+        /// game's name, the instant's index and the file's name.
+        /// </summary>
+        Files: Map<string * int * string, string>
+    }
+
+    /// <summary>
     /// Games kept in a zip: each file of each instant of a game at
     /// game/index/file, under the game's name and the instant's index, so
     /// that the zip unzips into a directory of games.
     /// </summary>
     module public Zip =
         open System.Collections.Concurrent
+        open System.Globalization
         open System.IO.Compression
 
         // Each file of each instant of a game, read whole, by its path in a
@@ -272,6 +289,109 @@ module public Persistence =
                 read |> Array.filter (snd >> List.isEmpty) |> Array.map fst |> List.ofArray
 
             return stream.ToArray(), unread
+        }
+
+        // The largest file of a game read, far larger than any is
+        let private largest = 64 * 1024
+
+        // The most read out of a zip in all
+        let private most = 256L * 1024L * 1024L
+
+        // The names InstantFile gives the files an instant is kept in, for
+        // more players than any table seats
+        let private files: Set<string> =
+            [
+                InstantFile.Event
+                InstantFile.Deck
+                InstantFile.Discards
+                yield! List.init 100 (uint >> InstantFile.Player)
+            ]
+            |> List.map _.Name
+            |> Set.ofList
+
+        // The index an instant's folder is named for, if it is named for one
+        let private indexOf (name: string) : int option =
+            match Int32.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture) with
+            | true, index when string index = name -> Some index
+            | _ -> None
+
+        /// <summary>
+        /// Opens a zip, reading the files of the games in it: the folders
+        /// isGame takes for a game's name, under whatever folders hold them.
+        /// A zip is anyone's to make, so only the files named as InstantFile
+        /// names them, in a folder named for an instant's index, are read, and
+        /// anything else is passed over. A zip with a file too big to be a
+        /// game's, with more in all than games could hold, or with no game is
+        /// an InvalidDataException. An entry never inflates past the size it
+        /// declares, which is what is checked.
+        /// </summary>
+        let public Open (isGame: string -> bool) (bytes: byte array) : Zip =
+            use zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read)
+            let mutable total = 0L
+            let mutable kept = Map.empty
+
+            for entry in zip.Entries do
+                let path =
+                    entry.FullName.Split([| '/'; '\\' |], StringSplitOptions.RemoveEmptyEntries)
+                    |> List.ofArray
+                    |> List.rev
+
+                match path with
+                | file :: index :: game :: _ when files.Contains file && isGame game ->
+                    match indexOf index with
+                    | Some index ->
+                        total <- total + entry.Length
+
+                        if entry.Length > int64 largest then
+                            InvalidDataException $"{entry.FullName} is too big to be a file of a game"
+                            |> raise
+                        elif total > most then
+                            InvalidDataException "it holds more than games could" |> raise
+
+                        use reader = new StreamReader(entry.Open())
+                        kept <- Map.add (game, index, file) (reader.ReadToEnd()) kept
+                    | None -> ()
+                | _ -> ()
+
+            let games =
+                kept
+                |> Map.keys
+                |> Seq.map (fun (game, _, _) -> game)
+                |> Seq.distinct
+                |> List.ofSeq
+
+            if games.IsEmpty then
+                InvalidDataException "it holds no games" |> raise
+
+            { Games = games; Files = kept }
+
+        /// <summary>
+        /// Reads a file of the instant at an index of a game in a zip, or None
+        /// when the zip holds none.
+        /// </summary>
+        let public Read (zip: Zip) (game: string) (index: int) : InstantFileReader =
+            fun file -> async { return Map.tryFind (game, index, file.Name) zip.Files }
+
+        /// <summary>
+        /// Each game in a zip, read whole, a few at a time, or why it could
+        /// not be.
+        /// </summary>
+        let public Timelines (zip: Zip) : Async<Map<string, Result<Instant list, string>>> = async {
+            let! read =
+                Async.Parallel(
+                    zip.Games
+                    |> List.map (fun game -> async {
+                        try
+                            match! ReadTimeline(Read zip game) |> AsyncSeq.toListAsync with
+                            | [] -> return game, Error "no instant of it is kept"
+                            | instants -> return game, Ok instants
+                        with error ->
+                            return game, Error(error.GetBaseException().Message)
+                    }),
+                    maxDegreeOfParallelism = Environment.ProcessorCount
+                )
+
+            return Map.ofArray read
         }
 
     /// <summary>
