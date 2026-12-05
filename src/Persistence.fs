@@ -204,6 +204,77 @@ module public Persistence =
         })
 
     /// <summary>
+    /// Games kept in a zip: each file of each instant of a game at
+    /// game/index/file, under the game's name and the instant's index, so
+    /// that the zip unzips into a directory of games.
+    /// </summary>
+    module public Zip =
+        open System.Collections.Concurrent
+        open System.IO.Compression
+
+        // Each file of each instant of a game, read whole, by its path in a
+        // zip: under the game's name and the instant's index, in order of the
+        // index and then the file's name. Each instant is read through
+        // readFile and written back out as WriteInstantAsync writes it, so an
+        // instant that cannot be read raises its error
+        let private filesOf
+            (readFile: string -> int -> InstantFileReader)
+            (game: string)
+            : Async<(string * string) list> = async {
+            let files = ConcurrentBag<int * string * string>()
+
+            do!
+                ReadTimeline(readFile game)
+                |> WriteTimelineLazy(fun index file text -> async { files.Add((index, file.Name, text)) })
+                |> AsyncSeq.iter ignore
+
+            return
+                files
+                |> Seq.sortBy (fun (index, name, _) -> index, name)
+                |> Seq.map (fun (index, name, text) -> $"{game}/{index}/{name}", text)
+                |> List.ofSeq
+        }
+
+        /// <summary>
+        /// A zip of games, read whole a few at a time through readFile, which
+        /// reads a file of the instant at an index of a game. Answers the zip
+        /// and the games left out of it: those with an instant that cannot be
+        /// read, or with none kept.
+        /// </summary>
+        let public Make
+            (readFile: string -> int -> InstantFileReader)
+            (games: string list)
+            : Async<byte array * string list> = async {
+            let! read =
+                Async.Parallel(
+                    games
+                    |> List.map (fun game -> async {
+                        try
+                            let! files = filesOf readFile game
+                            return game, files
+                        with _ ->
+                            return game, []
+                    }),
+                    maxDegreeOfParallelism = Environment.ProcessorCount
+                )
+
+            use stream = new MemoryStream()
+
+            do
+                use zip = new ZipArchive(stream, ZipArchiveMode.Create, true)
+
+                for _, files in read do
+                    for path, text in files do
+                        use entry = new StreamWriter(zip.CreateEntry(path).Open())
+                        entry.Write text
+
+            let unread =
+                read |> Array.filter (snd >> List.isEmpty) |> Array.map fst |> List.ofArray
+
+            return stream.ToArray(), unread
+        }
+
+    /// <summary>
     /// What a TimelineStore knows of its timeline at a moment: how many
     /// instants it has ingested, whether the game is over, and the ascending
     /// indices of the RoundEnded instants among them.

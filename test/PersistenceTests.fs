@@ -5,6 +5,7 @@ open System.Collections.Concurrent
 open System.Collections.Generic
 open System.Diagnostics
 open System.IO
+open System.IO.Compression
 open System.Threading
 open FSharp.Control
 open Xunit
@@ -192,6 +193,60 @@ let ``a continuation appends to a persisted timeline, and a write that crashed i
 
     Assert.Equal<int list>([ 0..10 ], kept.Instants)
     Assert.Equal<Instant list>(first @ [ edited ], readBack kept)
+
+// ---- zips ----
+
+// The files an instant of two seats is kept in, in order of their names
+let private twoSeatFiles: Persistence.InstantFile list = [
+    Persistence.InstantFile.Deck
+    Persistence.InstantFile.Discards
+    Persistence.InstantFile.Event
+    Persistence.InstantFile.Player 0u
+    Persistence.InstantFile.Player 1u
+]
+
+// The text of a file of an instant kept
+let private textOf (kept: Kept) (index: int) (file: Persistence.InstantFile) : string =
+    kept.Read index file |> Async.RunSynchronously |> Option.get
+
+[<Fact>]
+let ``games zipped keep each file as it was kept, at game/index/file, and a game that cannot be read is left out`` () =
+    // A whole game, the start of another, the start of one whose second
+    // instant has its deck garbled, and one with nothing kept
+    let whole, start, garbled, empty = Kept(), Kept(), Kept(), Kept()
+    writeAll (Persistence.WriteTimelineLazy whole.Write) (gameOf 1 |> played)
+    writeAll (Persistence.WriteTimelineLazy start.Write) (gameOf 2 |> AsyncSeq.truncate 10 |> played)
+    writeAll (Persistence.WriteTimelineLazy garbled.Write) (gameOf 3 |> AsyncSeq.truncate 10 |> played)
+
+    garbled.Write 1 Persistence.InstantFile.Deck "garbled\n"
+    |> Async.RunSynchronously
+
+    let games =
+        Map [ "whole", whole; "start", start; "garbled", garbled; "empty", empty ]
+
+    let bytes, unread =
+        Persistence.Zip.Make (fun game -> games[game].Read) [ "whole"; "start"; "garbled"; "empty" ]
+        |> Async.RunSynchronously
+
+    let entries =
+        use zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read)
+
+        [
+            for entry in zip.Entries do
+                use reader = new StreamReader(entry.Open())
+                entry.FullName, reader.ReadToEnd()
+        ]
+
+    // Each file of each instant of the games read, in the order the games
+    // were given and then of the index and the file
+    let files = [
+        for game, kept in [ "whole", whole; "start", start ] do
+            for index in kept.Instants do
+                for file in twoSeatFiles -> $"{game}/{index}/{file.Name}", textOf kept index file
+    ]
+
+    Assert.Equal<(string * string) list>(files, entries)
+    Assert.Equal<string list>([ "garbled"; "empty" ], unread)
 
 // ---- TimelineStore ----
 
