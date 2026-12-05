@@ -115,6 +115,23 @@ let public Key (key: Mvu.Key) (editor: Model) : Outcome =
         |> Seated editor.Seating
         |> List.map (fun player -> player.Name)
 
+    // Consoles on macOS and Linux, and the browser, report a shifted digit by
+    // its character alone, and Windows reports + and - off the keypad as other
+    // keys. A plain digit stays a digit, for layouts where one types '!'
+    let key =
+        let as' consoleKey modifiers = { key with Key = consoleKey; Modifiers = modifiers }
+
+        match key.Key, key.KeyChar with
+        | digit, _ when digit >= ConsoleKey.D0 && digit <= ConsoleKey.D9 -> key
+        | _, '!' -> as' ConsoleKey.D1 ConsoleModifiers.Shift
+        | _, '@' -> as' ConsoleKey.D2 ConsoleModifiers.Shift
+        | _, '$' -> as' ConsoleKey.D4 ConsoleModifiers.Shift
+        | _, '^' -> as' ConsoleKey.D6 ConsoleModifiers.Shift
+        | _, '*' -> as' ConsoleKey.D8 ConsoleModifiers.Shift
+        | _, '+' -> as' ConsoleKey.Add ConsoleModifiers.None
+        | _, '-' -> as' ConsoleKey.Subtract ConsoleModifiers.None
+        | _ -> key
+
     if editor.Help then
         Editing { editor with Help = false }
     else
