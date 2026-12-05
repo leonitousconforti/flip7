@@ -1,7 +1,9 @@
 import { dotnet } from "dotnet";
 import { createTerminal } from "./terminal.js";
 
+import * as downloads from "./downloads.js";
 import * as storage from "./storage.js";
+import * as uploads from "./uploads.js";
 
 declare global {
     var flip7: {
@@ -16,6 +18,9 @@ declare global {
             text: string,
         ): Promise<void>;
         delete(game: string): Promise<void>;
+        download(name: string, bytes: Uint8Array<ArrayBuffer>): void;
+        uploads(accept: string): Promise<string>;
+        upload(accept: string, name: string): Promise<string | null>;
     };
 }
 
@@ -29,6 +34,9 @@ globalThis.flip7 = {
     read: storage.read,
     write: storage.write,
     delete: storage.delete,
+    download: downloads.download,
+    uploads: uploads.uploads,
+    upload: uploads.upload,
 };
 
 // Ask that the games kept survive the browser running short of space

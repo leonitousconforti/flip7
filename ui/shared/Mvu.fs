@@ -41,14 +41,36 @@ type public HostPersistence = {
     Delete: string -> Async<unit>
 }
 
+/// The files a host hands over as downloads and takes in as uploads
+type public HostFiles = {
+    /// Hands over a file of bytes under a name, as a download, and answers
+    /// where to find it
+    Download: string -> byte array -> Async<string>
+    /// The files at hand to take in as uploads with any of the extensions, such
+    /// as ".zip", by name, newest first
+    Uploads: string list -> Async<string list>
+    /// Takes in a file at hand, by the extensions it was listed for and its
+    /// name, as an upload: the name it goes by and its bytes, or None when none
+    /// was handed over after all
+    Upload: string list -> string -> Async<(string * byte array) option>
+} with
+
+    /// The text of a file taken in, as File.ReadAllText reads a file: UTF-8,
+    /// or the encoding its byte order mark names, without the mark
+    static member Text(bytes: byte array) : string =
+        use reader = new IO.StreamReader(new IO.MemoryStream(bytes))
+        reader.ReadToEnd()
+
 /// Where a program runs, with each thing it can do there grouped as a record of
-/// its own: the screen it draws on and the keys it reads, and where it keeps
-/// the games played
+/// its own: the screen it draws on and the keys it reads, where it keeps the
+/// games played, and the files it hands over and takes in
 type public Host = {
     /// The screen it draws on and the keys it reads
     Display: HostDisplay
     /// Where it keeps the games played
     Persistence: HostPersistence
+    /// The files it hands over as downloads and takes in as uploads
+    Files: HostFiles
 } with
 
     /// How a game's name writes when it started, to the second, so that games

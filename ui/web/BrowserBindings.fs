@@ -1,9 +1,10 @@
 /// What calling the functions main.ts puts on globalThis.flip7 takes. F# cannot
 /// run the generator that writes how a C# [<JSImport>] call reaches JavaScript,
-/// so BrowserDisplay and BrowserPersistence call them as the code it writes
-/// does: each function is bound once, by its name and the types of its result
-/// and then its arguments, and called with a slot for what it throws, one for
-/// what it returns, and one for each of its arguments, in that order
+/// so BrowserDisplay, BrowserPersistence, BrowserDownloads and BrowserUploads
+/// call them as the code it writes does: each function is bound once, by its
+/// name and the types of its result and then its arguments, and called with a
+/// slot for what it throws, one for what it returns, and one for each of its
+/// arguments, in that order
 module public BrowserBindings
 
 open System
@@ -13,7 +14,8 @@ open System.Runtime.InteropServices.JavaScript
 open System.Threading.Tasks
 
 // The JavaScript type an argument of a .NET type crosses as: text, a whole
-// number, or true or false
+// number, true or false, or bytes, which cross as a Uint8Array copied out of
+// the runtime's memory
 let private argumentType (type': Type) : JSMarshalerType =
     if type' = typeof<string> then
         JSMarshalerType.String
@@ -21,8 +23,12 @@ let private argumentType (type': Type) : JSMarshalerType =
         JSMarshalerType.Int32
     elif type' = typeof<bool> then
         JSMarshalerType.Boolean
+    elif type' = typeof<byte array> then
+        JSMarshalerType.Array JSMarshalerType.Byte
     else
-        invalidArg (nameof type') $"A function is called with text, whole numbers, or true or false, not {type'.Name}"
+        invalidArg
+            (nameof type')
+            $"A function is called with text, whole numbers, true or false, or bytes, not {type'.Name}"
 
 // The JavaScript type a result of a .NET type crosses as: nothing, text, a
 // whole number, true or false, or a promise of nothing, text, a whole number or
@@ -66,11 +72,12 @@ let private asTruth =
 
 /// A function on globalThis.flip7, by its name, as an F# function of the types
 /// it is given: its arguments are none (unit), one, or a tuple of them, each
-/// text (string), a whole number (int), or true or false (bool), and its result
-/// is nothing (unit), text (string), a whole number (int), true or false
-/// (bool), a promise of nothing (Task), a promise of text (Task<string>), which
-/// is null when it resolves to null, or a promise of a whole number (Task<int>)
-/// or of true or false (Task<bool>). It is bound the first time it is called
+/// text (string), a whole number (int), true or false (bool), or bytes (byte
+/// array), which arrive as a Uint8Array of their own, and its result is nothing
+/// (unit), text (string), a whole number (int), true or false (bool), a promise
+/// of nothing (Task), a promise of text (Task<string>), which is null when it
+/// resolves to null, or a promise of a whole number (Task<int>) or of true or
+/// false (Task<bool>). It is bound the first time it is called
 let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
     let isTuple = typeof<ITuple>.IsAssignableFrom typeof<'Arguments>
 
@@ -104,6 +111,8 @@ let public Bind<'Arguments, 'Result> (name: string) : 'Arguments -> 'Result =
                 slots[2 + index].ToJS(unbox<string> value)
             elif arguments[index] = typeof<bool> then
                 slots[2 + index].ToJS(unbox<bool> value)
+            elif arguments[index] = typeof<byte array> then
+                slots[2 + index].ToJS(unbox<byte array> value)
             else
                 slots[2 + index].ToJS(unbox<int> value)
 
