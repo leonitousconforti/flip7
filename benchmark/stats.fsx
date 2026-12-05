@@ -10,11 +10,10 @@
 #load "../src/Instant.fs"
 #load "../src/Strategy.fs"
 #load "../src/Timeline.fs"
+#load "../src/TimelineStats.fs"
 #load "../src/Persistence.fs"
 #load "../src/Observation.fs"
 #load "../src/Inference.fs"
-
-#load "../ui/shared/Stats.fs"
 
 open Flip7
 open FSharp.Control

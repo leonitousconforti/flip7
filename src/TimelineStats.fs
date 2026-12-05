@@ -1,7 +1,16 @@
-module public TimelineStats
+/// <summary>
+/// What happens over a game, counted from its timeline instant by instant: how
+/// many rounds it lasts and, for each player, by round, the turns they take,
+/// the aims they make, the points they score, the flip7s they achieve and the
+/// times they bust, the rounds they win, and whether they sit at the game and
+/// win it. The stats of several games aggregate into their mean.
+/// </summary>
+module public Flip7.TimelineStats
 
-open Flip7
-
+/// <summary>
+/// What a game's timeline adds up to so far, or what several games' add up to
+/// on average.
+/// </summary>
 type public Stats = {
     /// How many rounds were played
     Rounds: float
@@ -28,6 +37,9 @@ type public Stats = {
     Won: Map<string, float>
 }
 
+/// <summary>
+/// The stats of a game before its first instant, or of no games.
+/// </summary>
 let public Empty: Stats = {
     Rounds = 0.0
     Decisions = Map.empty
@@ -71,6 +83,9 @@ let private updateRoundEnded (stats: Stats) (scoreboard: Map<string, uint>) : St
             Wins = wins
     }
 
+/// <summary>
+/// The stats with the next instant of the game counted in.
+/// </summary>
 let public Update (stats: Stats) (instant: Instant) : Stats =
     let round = currentRound stats
     match instant.Event with
@@ -109,10 +124,12 @@ let public Update (stats: Stats) (instant: Instant) : Stats =
       }
     | _ -> stats
 
-// Stats paired with the games they cover merge as a games-weighted mean. The
-// mean runs over every key on either side with an absent key counting as zero:
-// a player who made no targeting decision in a game, or a round that only a
-// long game reached, still averages in as nothing for that game
+/// <summary>
+/// Stats paired with the games they cover, merged as a games-weighted mean. The
+/// mean runs over every key on either side with an absent key counting as zero:
+/// a player who made no targeting decision in a game, or a round that only a
+/// long game reached, still averages in as nothing for that game.
+/// </summary>
 let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * Stats) : uint * Stats =
     if games1 + games2 = 0u then
         0u, Empty
@@ -147,6 +164,9 @@ let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * 
         Won = merge 0.0 mean stats1.Won stats2.Won
     }
 
+/// <summary>
+/// Stats paired with the games they cover, written out a line for each count.
+/// </summary>
 let public Summary ((games, stats): uint * Stats) : string =
     let perPlayer (byRound: Map<uint, Map<string, float>>) : string =
         byRound
