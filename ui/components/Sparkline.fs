@@ -11,7 +11,6 @@ let public View (rows: int) (cursor: 'a option) (series: ('a * float) list) : st
 
     let cell (value: float) (row: int) =
         let filled = value / tallest * float rows - float row
-
         if filled >= 1.0 then "█"
         elif filled > 0.0 then eighths[min 7 (int (filled * 8.0))]
         else " "
