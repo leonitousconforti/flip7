@@ -1,4 +1,26 @@
 # Changelog
+## 0.4.2 (2026-12-05)
+
+### Features
+
+#### Count a game's stats with the library
+
+`TimelineStats` moves from the apps into the library, so a program using the
+package can fold a game's timeline into its stats with `TimelineStats.Update`
+and average several games' with `TimelineStats.Aggregate`: the rounds played,
+each player's turns, aims, points, flip7s and busts by round, the rounds they
+won, and whether they sat at the game and won it.
+
+### Fixes
+
+#### Deal modifier cards from the play editor on macOS, Linux and the web
+
+The play editor deals the x2, +2, +4, +6 and +8 modifier cards for shift+1 to
+shift+8 on macOS, Linux and the web, where the keys are reported as the
+characters they type without the shift or the digit, so they dealt nothing
+there. On Windows, `+` and `-` now work from the main keyboard as well as the
+keypad.
+
 ## 0.4.1 (2026-12-04)
 
 ### Features
