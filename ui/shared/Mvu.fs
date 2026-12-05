@@ -17,14 +17,17 @@ type public Key = {
     Modifiers: ConsoleModifiers
 }
 
-/// Where a program runs: the screen it draws on, the keys it reads, and where
-/// it keeps the games played, each under a name of its own
-type public Host = {
+/// The screen a host draws on and the keys it reads
+type public HostDisplay = {
     /// Draws a frame: up to 24 lines of ANSI styled text, 80 columns each
     Show: string -> unit
     /// Sends every key press to the callback until the returned handle is
     /// disposed
     Listen: (Key -> unit) -> IDisposable
+}
+
+/// Where a host keeps the games played, each under a name of its own
+type public HostPersistence = {
     /// The names of the games kept, in the order they were played
     Games: Async<string list>
     /// Reads a file of the instant at an index of a game, or None when it is
@@ -36,6 +39,16 @@ type public Host = {
     Write: string -> int -> Persistence.InstantFileWriter
     /// Forgets a game: every instant of it kept so far
     Delete: string -> Async<unit>
+}
+
+/// Where a program runs, with each thing it can do there grouped as a record of
+/// its own: the screen it draws on and the keys it reads, and where it keeps
+/// the games played
+type public Host = {
+    /// The screen it draws on and the keys it reads
+    Display: HostDisplay
+    /// Where it keeps the games played
+    Persistence: HostPersistence
 } with
 
     /// How a game's name writes when it started, to the second, so that games
@@ -45,7 +58,7 @@ type public Host = {
     /// The name of a game started now
     static member NameNow() : string = DateTime.Now.ToString Host.NameFormat
 
-/// A host's Listen over a pump that reads keys for the life of the process,
+/// A display's Listen over a pump that reads keys for the life of the process,
 /// since a read of the next key cannot be cancelled: the pump starts once a
 /// program first listens, and hands each key to whichever program listens then
 let public listenTo (pump: (Key -> unit) -> unit) : (Key -> unit) -> IDisposable =
@@ -110,7 +123,7 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
     MailboxProcessor.Start(fun inbox ->
         let execute = program.Execute inbox.Post
         subscription.SetResult(program.Subscribe inbox.Post)
-        let listening = host.Listen(program.Key >> inbox.Post)
+        let listening = host.Display.Listen(program.Key >> inbox.Post)
 
         let rec loop (model: 'model) (viewed: 'key option) = async {
             let! msg = inbox.Receive()
@@ -124,7 +137,7 @@ let public run (host: Host) (program: Program<'model, 'msg, 'effect, 'key, 'sub>
 
                 let viewKey = model' |> program.ViewKey |> Some
                 if msg = program.Tick && viewKey <> viewed then
-                    model' |> program.View |> host.Show
+                    model' |> program.View |> host.Display.Show
                     return! loop model' viewKey
                 else
                     return! loop model' viewed

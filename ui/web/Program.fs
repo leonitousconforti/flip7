@@ -2,7 +2,7 @@ module Program
 
 // What is said once the menu is off the screen, wrapped to fit the page
 let private say (host: Mvu.Host) (lines: string list) : unit =
-    lines |> List.collect wrapped |> String.concat "\n" |> host.Show
+    lines |> List.collect wrapped |> String.concat "\n" |> host.Display.Show
 
 [<EntryPoint>]
 let main _ =

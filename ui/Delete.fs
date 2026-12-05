@@ -148,7 +148,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
                     games
                     |> List.map (fun game -> async {
                         try
-                            do! host.Delete game
+                            do! host.Persistence.Delete game
                             return game, Ok()
                         with error ->
                             return game, Error error.Message
