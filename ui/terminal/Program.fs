@@ -39,6 +39,7 @@ type public SimulateArgs =
 [<RequireQualifiedAccess>]
 type public PlayArgs =
     | [<MainCommand; Mandatory>] Names of names: string list
+    | Invite of name: string
     | [<Unique>] Seed of seed: int
     | [<Unique>] Pace of milliseconds: int
 
@@ -47,9 +48,22 @@ type public PlayArgs =
             match this with
             | PlayArgs.Names _ ->
                 "one to five human names, none of them an AI's regardless of case; Sage and then naive bots drawn from ten, each under a name of its own that it keeps from game to game, fill the remaining seats"
+            | PlayArgs.Invite _ ->
+                "a player to invite to a seat from another device, who joins with flip7 join or the web app; repeat for each, up to five players in all"
             | PlayArgs.Seed _ ->
                 "seed for the lineup and the cards: with the same names in the same order, a seed deals the same lineup and first cards again; when not given, one is drawn and printed at the end"
             | PlayArgs.Pace _ -> "milliseconds between dealt instants"
+
+[<RequireQualifiedAccess>]
+type public JoinArgs =
+    | [<MainCommand; Unique>] Invite of invite: string
+    | [<Unique>] Pace of milliseconds: int
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | JoinArgs.Invite _ -> "the invite you were sent, or the link with it; when not given, it is pasted in"
+            | JoinArgs.Pace _ -> "milliseconds between dealt instants"
 
 [<RequireQualifiedAccess>]
 type public DeleteArgs =
@@ -73,6 +87,7 @@ type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
+    | [<CliPrefix(CliPrefix.None)>] Join of ParseResults<JoinArgs>
     | [<CliPrefix(CliPrefix.None)>] Delete of ParseResults<DeleteArgs>
     | [<CliPrefix(CliPrefix.None)>] Inference of ParseResults<InferenceArgs>
 
@@ -82,6 +97,7 @@ type public Arguments =
             | Replay _ -> "replay a previously recorded game"
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
+            | Join _ -> "take a seat at a game another device hosts, from the invite it sent you"
             | Delete _ -> "list the recorded games, with who was seated at each, to delete any of them"
             | Inference _ ->
                 "list the recorded games, with who was seated at each and their stats, to read how everyone plays in any of them"
@@ -118,7 +134,7 @@ let main args =
         ArgumentParser.Create<Arguments>(
             programName = "flip7",
             helpTextMessage =
-                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, or delete some.",
+                "With no subcommand, flip7 opens a menu to play, join, simulate or replay a game, run inference on the games recorded under timelines, or delete some.",
             errorHandler = ProcessExiter()
         )
 
@@ -145,20 +161,40 @@ let main args =
         0
     | Some(Play play) ->
         let names = play.GetResult <@ PlayArgs.Names @>
+        let invited = play.GetResults <@ PlayArgs.Invite @>
         let pace = play.TryGetResult <@ PlayArgs.Pace @>
 
         let seed =
             play.TryGetResult <@ PlayArgs.Seed @>
             |> Option.defaultWith (fun () -> Random.Shared.Next())
 
-        let seats = Play.Lineup names seed |> Play.Check |> Result.defaultWith play.Raise
+        // The players invited are dealt seats as the people named are, and then
+        // sit there as guests
+        let seats =
+            Play.Lineup (names @ invited) seed
+            |> List.map (fun seat ->
+                match seat with
+                | Play.Seat.Person name when List.contains name invited -> Play.Seat.Guest name
+                | seat -> seat
+            )
+            |> Play.Check
+            |> Result.defaultWith play.Raise
+
         let said, seed = withConsole (Play.Run ConsoleHost.host seats (Some seed) pace)
 
         said
         @ [
-            $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
+            match seed with
+            | Some seed ->
+                $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
+            | None -> ()
         ]
         |> List.iter (printfn "%s")
+        0
+    | Some(Join join) ->
+        let invite = join.TryGetResult <@ JoinArgs.Invite @>
+        let pace = join.TryGetResult <@ JoinArgs.Pace @>
+        withConsole (Play.Join ConsoleHost.host invite pace) |> List.iter (printfn "%s")
         0
     | Some(Delete delete) ->
         let root = delete.GetResult(DeleteArgs.Directory, defaultValue = "timelines")
@@ -171,5 +207,5 @@ let main args =
         host |> Inference.Run |> withConsole
         0
     | None ->
-        withConsole (Main.Run ConsoleHost.host)
+        withConsole (Main.Run ConsoleHost.host None)
         0

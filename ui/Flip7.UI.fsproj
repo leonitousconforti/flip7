@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <Compile Include="shared/Mvu.fs" />
+    <Compile Include="shared/Wire.fs" />
     <Compile Include="shared/Ansi.fs" />
 
     <Compile Include="components/Sparkline.fs" />
@@ -29,9 +30,11 @@
     <Compile Include="screens/MenuScreen.fs" />
     <Compile Include="screens/ReplayListScreen.fs" />
     <Compile Include="screens/SeatingScreen.fs" />
+    <Compile Include="screens/LobbyScreen.fs" />
 
     <Compile Include="Replay.fs" />
     <Compile Include="ReplayList.fs" />
+    <Compile Include="Lobby.fs" />
     <Compile Include="Play.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />
