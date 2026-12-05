@@ -4,29 +4,6 @@ open Xunit
 open Flip7
 open Support
 
-// A finished game at which each player stands at a score
-let private finished (scores: (string * uint) list) : Instant = {
-    Event = RoundEnded Map.empty
-    Players =
-        scores
-        |> List.map (fun (name, score) -> Player.Make(name, Strategy.AlwaysStands, firmScore = score))
-    Deck = Deck.Full
-    Discards = Deck.Empty
-}
-
-// ---- Share ----
-
-[<Fact>]
-let ``the winner alone takes the whole win, and those tied for the most points split it`` () =
-    let alone = finished [ "You", 205u; "Bob", 180u ]
-    Assert.Equal(1.0, Benchmark.Share "You" alone)
-    Assert.Equal(0.0, Benchmark.Share "Bob" alone)
-
-    let tied = finished [ "You", 210u; "Bob", 210u; "Carol", 120u ]
-    Assert.Equal(0.5, Benchmark.Share "You" tied)
-    Assert.Equal(0.5, Benchmark.Share "Bob" tied)
-    Assert.Equal(0.0, Benchmark.Share "Carol" tied)
-
 // ---- Play and Duel ----
 
 let private opponents: Lineup = [
@@ -79,26 +56,3 @@ let ``the seat plays at the place it is given`` () =
 
     Benchmark.Play contender opponents 1 3 |> Async.RunSynchronously |> ignore
     Assert.Equal<string list>([ "Bob"; Benchmark.Seat; "Carol" ], seated[0])
-
-// ---- Tally ----
-
-[<Fact>]
-let ``the edge is the mean of the deal by deal differences, and its error how they spread`` () =
-    let tally =
-        [ 1.0, 0.0; 0.0, 0.0; 1.0, 1.0; 0.5, 0.0 ]
-        |> List.fold (fun (tally: Benchmark.Tally) shares -> tally.Add shares) Benchmark.Tally.Empty
-
-    Assert.Equal(4, tally.Deals)
-    Assert.Equal(2.5 / 4.0, tally.MeasuredRate, 1e-12)
-    Assert.Equal(1.0 / 4.0, tally.ReferenceRate, 1e-12)
-
-    // The differences are 1, 0, 0 and 0.5, whose mean is 0.375 and whose
-    // sample variance is ((0.625)^2 + 2 (0.375)^2 + (0.125)^2) / 3
-    Assert.Equal(0.375, tally.Edge, 1e-12)
-    let variance = (0.625 ** 2.0 + 2.0 * 0.375 ** 2.0 + 0.125 ** 2.0) / 3.0
-    Assert.Equal(sqrt (variance / 4.0), tally.StandardError.Value, 1e-12)
-
-[<Fact>]
-let ``a single deal has no standard error`` () =
-    let tally = Benchmark.Tally.Empty.Add((1.0, 0.0))
-    Assert.Equal(None, tally.StandardError)

@@ -58,6 +58,26 @@ let public DefaultDeals = 1000
 // The extensions of the files at hand a strategy is read from
 let private scripts = [ ".fsx"; ".fs" ]
 
+// How many of a table's deals a game is played in a batch of, whose games are
+// posted, averaged, once they are all played. Adding a batch into its table's
+// averages takes the program drawing the benchmark longer the more players and
+// rounds the table has seen, so adding every deal there would hold the games
+// back
+let private batchSize = 10
+
+// What a table has played so far: the games the file and the reference played
+// there, as TimelineStats averages them, of its batches of deals added in the
+// order they were dealt, how many batches that is, and the batches played ahead
+// of one still being played, by their place in that order. Averages added up
+// in the order the batches happened to finish in could come out a rounding
+// error apart from one run to the next
+type private Tallied = {
+    Measured: uint * TimelineStats.Stats
+    Reference: uint * TimelineStats.Stats
+    Batches: int
+    Ahead: Map<int, (uint * TimelineStats.Stats) * (uint * TimelineStats.Stats)>
+}
+
 // Where the benchmark is
 [<RequireQualifiedAccess>]
 type private Stage =
@@ -83,7 +103,7 @@ type private Model = {
     // Whether the files are being listed: turning this on is what requests it
     Listing: bool
     // How each table has done so far, by name
-    Tallies: Map<string, Flip7.Benchmark.Tally>
+    Tallies: Map<string, Tallied>
     // How many deals have been played at any table, thrown on or not
     Played: int
     // How many deals the file threw on, and on the first of them, where and why
@@ -97,7 +117,11 @@ type private Msg =
     | Listed of string list
     | Opened of Result<(string * string) option, string>
     | Compiled of Result<StrategyFile.Loaded, string list>
-    | Played of table: string * shares: (float * float)
+    | Played of
+        table: string *
+        batch: int *
+        measured: (uint * TimelineStats.Stats) *
+        reference: (uint * TimelineStats.Stats)
     | Threw of seed: int * problem: string
 
 type private Effect =
@@ -175,16 +199,39 @@ let private update (given: bool) (msg: Msg) (model: Model) : Model =
         | Stage.Compiling(name, _), Error said -> { model with Stage = Stage.Failed(name, said) }
         | _ -> model
 
-    | Played(table, shares) ->
-        let tally =
+    | Played(table, batch, measured, referenced) ->
+        let tallied =
             model.Tallies
             |> Map.tryFind table
-            |> Option.defaultValue Flip7.Benchmark.Tally.Empty
+            |> Option.defaultValue {
+                Measured = (0u, TimelineStats.Empty)
+                Reference = (0u, TimelineStats.Empty)
+                Batches = 0
+                Ahead = Map.empty
+            }
+
+        // Adds the batches next in order, as far as they have been played
+        let rec merge (tallied: Tallied) : Tallied =
+            match tallied.Ahead |> Map.tryFind tallied.Batches with
+            | Some(measured, referenced) ->
+                merge {
+                    Measured = TimelineStats.Aggregate tallied.Measured measured
+                    Reference = TimelineStats.Aggregate tallied.Reference referenced
+                    Batches = tallied.Batches + 1
+                    Ahead = tallied.Ahead |> Map.remove tallied.Batches
+                }
+            | None -> tallied
+
+        let tallied =
+            merge {
+                tallied with
+                    Ahead = tallied.Ahead |> Map.add batch (measured, referenced)
+            }
 
         {
             model with
-                Tallies = model.Tallies |> Map.add table (tally.Add shares)
-                Played = model.Played + 1
+                Tallies = model.Tallies |> Map.add table tallied
+                Played = model.Played + int (fst measured)
         }
 
     | Threw(seed, problem) -> {
@@ -232,30 +279,42 @@ let private workers () : int =
     Threading.ThreadPool.GetMaxThreads(&most, &io)
     max 1 (min Environment.ProcessorCount (most - 2))
 
-// Plays every deal at every table, a few at a time, deal by deal so that the
-// tables fill together, posting how each went
+// Plays every deal at every table, a few batches at a time, batch by batch so
+// that the tables fill together, posting how each batch went
 let private play (file: StrategyFile.Loaded) (deals: int) (seed: int) (dispatch: Msg -> unit) : Async<unit> =
     let contender = StrategyFile.Contender file
 
     [
-        for deal in 0 .. deals - 1 do
+        for batch in 0 .. (deals - 1) / batchSize do
             for table in tables ->
                 async {
-                    let opponents = table.Opponents deal
+                    let first = batch * batchSize
+                    let games = ref ((0u, TimelineStats.Empty), (0u, TimelineStats.Empty))
 
-                    // The seat moves round the table from deal to deal, so no
-                    // place's advantage falls to either side
-                    let place = deal % (opponents.Length + 1)
-                    let seed = seed + deal
+                    for deal in first .. min deals (first + batchSize) - 1 do
+                        let opponents = table.Opponents deal
 
-                    try
-                        let! shares = Flip7.Benchmark.Duel contender reference opponents place seed
-                        dispatch (Played(table.Name, shares))
-                    with error ->
-                        dispatch (Threw(seed, problem error))
+                        // The seat moves round the table from deal to deal, so
+                        // no place's advantage falls to either side
+                        let place = deal % (opponents.Length + 1)
+                        let seed = seed + deal
+
+                        try
+                            let! measured, referenced =
+                                Flip7.Benchmark.Duel contender reference opponents place seed
+                            let measuredSoFar, referencedSoFar = games.Value
+
+                            games.Value <-
+                                TimelineStats.Aggregate measuredSoFar (1u, measured),
+                                TimelineStats.Aggregate referencedSoFar (1u, referenced)
+                        with error ->
+                            dispatch (Threw(seed, problem error))
+
+                    let measured, referenced = games.Value
+                    dispatch (Played(table.Name, batch, measured, referenced))
                 }
     ]
-    |> fun games -> Async.Parallel(games, workers ())
+    |> fun batches -> Async.Parallel(batches, workers ())
     |> Async.Ignore
 
 let private execute
@@ -329,11 +388,13 @@ let private view (deals: int) (seed: int) (model: Model) : string =
     | Stage.Running file ->
         let rows = [
             for table in tables ->
-                table.Name,
-                (table.Opponents 0).Length + 1,
-                model.Tallies
-                |> Map.tryFind table.Name
-                |> Option.defaultValue Flip7.Benchmark.Tally.Empty
+                let measured, referenced =
+                    model.Tallies
+                    |> Map.tryFind table.Name
+                    |> Option.map (fun tallied -> tallied.Measured, tallied.Reference)
+                    |> Option.defaultValue ((0u, TimelineStats.Empty), (0u, TimelineStats.Empty))
+
+                table.Name, (table.Opponents 0).Length + 1, measured, referenced
         ]
 
         RenderBenchmark file.Name "MEV aiming spitefully" rows model.Played (deals * tables.Length) seed model.Threw
