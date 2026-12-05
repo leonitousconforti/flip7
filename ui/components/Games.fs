@@ -111,7 +111,7 @@ let public Execute (host: Mvu.Host) (dispatch: Msg -> unit) (effect: Effect) : u
     match effect with
     | ListGames ->
         async {
-            let! games = host.Games
+            let! games = host.Persistence.Games
             dispatch (Kept games)
         }
         |> Async.Start
@@ -121,7 +121,7 @@ let public Execute (host: Mvu.Host) (dispatch: Msg -> unit) (effect: Effect) : u
             |> List.map (fun game -> async {
                 let! seated = async {
                     try
-                        match! Persistence.ReadInstantAsync(host.Read game 0) with
+                        match! Persistence.ReadInstantAsync(host.Persistence.Read game 0) with
                         | Ok instant -> return Ok(instant.Players |> List.map _.Name)
                         | Error error -> return Error error.Message
                     with error ->

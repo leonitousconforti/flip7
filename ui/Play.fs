@@ -207,21 +207,22 @@ let private studyHere (host: Mvu.Host) : Async<Study> = async {
                )
            )
 
-    let! games = host.Games
+    let! games = host.Persistence.Games
 
     match games.Length with
     | 0 -> ()
-    | 1 -> host.Show "Sage is reading the game played here before..."
-    | count -> host.Show $"Sage is reading the {count} games played here before..."
+    | 1 -> host.Display.Show "Sage is reading the game played here before..."
+    | count -> host.Display.Show $"Sage is reading the {count} games played here before..."
 
     let! timelines =
         Async.Parallel(
             games
             |> List.map (fun game -> async {
                 try
-                    match! Persistence.ReadInstantAsync(host.Read game 0) with
+                    match! Persistence.ReadInstantAsync(host.Persistence.Read game 0) with
                     | Ok seated when studies seated ->
-                        let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
+                        let! instants =
+                            Persistence.ReadTimeline(host.Persistence.Read game) |> AsyncSeq.toListAsync
                         return Some(game, instants)
                     | _ -> return None
                 with _ ->
@@ -743,7 +744,7 @@ let public Run
             try
                 do!
                     timeline
-                    |> Persistence.WriteTimelineLazyFrom (host.Write game) written
+                    |> Persistence.WriteTimelineLazyFrom (host.Persistence.Write game) written
                     |> AsyncSeq.iter (fun instant ->
                         drained <- instant :: drained
                         written <- written + 1

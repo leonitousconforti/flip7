@@ -100,7 +100,8 @@ module private Reading =
                 games
                 |> List.map (fun game -> async {
                     try
-                        let! instants = Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync
+                        let! instants =
+                            Persistence.ReadTimeline(host.Persistence.Read game) |> AsyncSeq.toListAsync
                         return game, instants
                     with _ ->
                         return game, []
@@ -326,7 +327,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
                 |> List.map (fun game -> async {
                     let! stats = async {
                         try
-                            match! Persistence.ReadTimeline(host.Read game) |> AsyncSeq.toListAsync with
+                            match! Persistence.ReadTimeline(host.Persistence.Read game) |> AsyncSeq.toListAsync with
                             // Inference leaves out a game with no instant kept,
                             // and so do the stats
                             | [] -> return Error "no instant of it is kept"

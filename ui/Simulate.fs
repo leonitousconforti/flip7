@@ -83,7 +83,7 @@ let public Run
     use cancellation = new Threading.CancellationTokenSource()
     let! producer =
         Timeline.SimulateWith random players
-        |> Persistence.WriteTimelineLazy(host.Write game)
+        |> Persistence.WriteTimelineLazy(host.Persistence.Write game)
         |> AsyncSeq.takeWhile (fun _ -> not cancellation.IsCancellationRequested)
         |> AsyncSeq.iter ignore
         |> Async.StartChild
