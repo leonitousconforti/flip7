@@ -18,6 +18,8 @@
     <Compile Include="BrowserBindings.fs" />
     <Compile Include="BrowserDisplay.fs" />
     <Compile Include="BrowserPersistence.fs" />
+    <Compile Include="BrowserDownloads.fs" />
+    <Compile Include="BrowserUploads.fs" />
     <Compile Include="BrowserHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
