@@ -44,6 +44,7 @@
     <Compile Include="Instant.fs" />
     <Compile Include="Strategy.fs" />
     <Compile Include="Timeline.fs" />
+    <Compile Include="TimelineStats.fs" />
     <Compile Include="Persistence.fs" />
     <Compile Include="Observation.fs" />
     <Compile Include="Inference.fs" />
