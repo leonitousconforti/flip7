@@ -76,13 +76,16 @@ let private padLeft (columns: int) (text: string) : string =
     String.replicate (max 0 (columns - visualLength text)) " " + text
 
 /// How a strategy file did at each table so far, against the reference playing
-/// the same deals from the same seats: each table's name, how many sit at it
-/// and its tally; then how many deals were played of how many, the seed they
-/// were dealt from, and how many the file threw on, with the first of them
+/// the same deals from the same seats: each table's name, how many sit at it,
+/// and the games the file and the reference played there, as TimelineStats
+/// averages them, shown as both win rates and the edge between them, then how
+/// the seat played a game each way; then how many deals were played of how
+/// many, the seed they were dealt from, and how many the file threw on, with
+/// the first of them
 let public RenderBenchmark
     (name: string)
     (reference: string)
-    (tables: (string * int * Benchmark.Tally) list)
+    (tables: (string * int * (uint * TimelineStats.Stats) * (uint * TimelineStats.Stats)) list)
     (played: int)
     (total: int)
     (seed: int)
@@ -108,35 +111,66 @@ let public RenderBenchmark
         + padLeft 15 "edge"
         |> styled [ Ansi.Dim ]
 
-    let row (table: string, seats: int, tally: Benchmark.Tally) =
+    let row (table: string, seats: int, measured, referenced) =
         let par = percent (1.0 / float seats)
         let table = padRight 26 (fit 25 table)
 
-        if tally.Deals = 0 then
-            $" {table}{padLeft 6 par}"
+        match TimelineStats.WinRate measured Benchmark.Seat, TimelineStats.WinRate referenced Benchmark.Seat with
+        | Some(file, fileError), Some(reference, referenceError) ->
+            // The edge between the two rates, whose errors add as those of
+            // rates measured apart do
+            let edge = file - reference
+            let error = sqrt (fileError * fileError + referenceError * referenceError)
+
+            // Marked once it stands three standard errors from even, since the
+            // table is looked at again and again as it fills and two would
+            // fire on noise far too often
+            let settled =
+                if edge > 3.0 * error then styled [ Ansi.BrightGreen ] " ▲"
+                elif edge < -3.0 * error then styled [ Ansi.BrightRed ] " ▼"
+                else ""
+
+            let edge = $"%+.1f{edge * 100.0} ±%.1f{error * 100.0}"
+            $" {table}{padLeft 6 par}{padLeft 9 (percent file)}{padLeft 9 (percent reference)}{padLeft 15 edge}{settled}"
+        | _ -> $" {table}{padLeft 6 par}"
+
+    // What the seat did a game: the counts the inference screen shows of a
+    // player
+    let playedHeader =
+        " "
+        + padRight 26 "per game, file / MEV"
+        + padLeft 13 "points"
+        + padLeft 13 "flip7s"
+        + padLeft 13 "busts"
+        + padLeft 13 "decisions"
+        |> styled [ Ansi.Dim ]
+
+    let played (table: string, _: int, (games, measured), (_, referenced)) =
+        let table = padRight 26 (fit 25 table)
+
+        if games = 0u then
+            $" {table}"
         else
-            let edge, settled =
-                match tally.StandardError with
-                | Some error ->
-                    let edge = $"%+.1f{tally.Edge * 100.0} ±%.1f{error * 100.0}"
+            // The seat's count a game, by the file and then by the reference
+            let pair (format: float -> string) (count: TimelineStats.Stats -> Map<uint, Map<string, float>>) =
+                let perGame (stats: TimelineStats.Stats) =
+                    format (TimelineStats.Total (count stats) Benchmark.Seat)
 
-                    // Marked once it stands three standard errors from even,
-                    // since the table is looked at again and again as it fills
-                    // and two would fire on noise far too often
-                    let settled =
-                        if tally.Edge > 3.0 * error then
-                            styled [ Ansi.BrightGreen ] " ▲"
-                        elif tally.Edge < -3.0 * error then
-                            styled [ Ansi.BrightRed ] " ▼"
-                        else
-                            ""
+                padLeft 13 $"{perGame measured} / {perGame referenced}"
 
-                    edge, settled
-                | None -> $"%+.1f{tally.Edge * 100.0}", ""
+            let points = pair (sprintf "%.0f") (fun stats -> stats.Points)
+            let flip7s = pair (sprintf "%.2f") (fun stats -> stats.Flip7s)
+            let busts = pair (sprintf "%.2f") (fun stats -> stats.Busts)
+            let decisions = pair (sprintf "%.1f") (fun stats -> stats.Decisions)
+            $" {table}{points}{flip7s}{busts}{decisions}"
 
-            $" {table}{padLeft 6 par}{padLeft 9 (percent tally.MeasuredRate)}{padLeft 9 (percent tally.ReferenceRate)}{padLeft 15 edge}{settled}"
-
-    let lines = [ header; yield! tables |> List.map row ]
+    let lines = [
+        header
+        yield! tables |> List.map row
+        ""
+        playedHeader
+        yield! tables |> List.map played
+    ]
 
     let bottom = [
         match threw with
