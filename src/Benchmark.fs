@@ -40,25 +40,9 @@ module public Benchmark =
     }
 
     /// <summary>
-    /// The share of a finished game's win a player took: all of it alone at the
-    /// top, an even part of it when tied for the most points, and none
-    /// otherwise.
-    /// </summary>
-    let public Share (name: string) (final: Instant) : float =
-        let best =
-            final.Players |> List.fold (fun best player -> max best player.FirmScore) 0u
-
-        let leaders = final.Players |> List.filter (fun player -> player.FirmScore = best)
-
-        if leaders |> List.exists (fun player -> player.Name = name) then
-            1.0 / float leaders.Length
-        else
-            0.0
-
-    /// <summary>
     /// Plays a game with the seat being measured at a place among the
     /// opponents, played by the contender and dealt from a seed, and gives the
-    /// share of the win the seat took. Whatever a decider raises, the game
+    /// game's stats, the seat's under Seat. Whatever a decider raises, the game
     /// raises.
     /// </summary>
     let public Play
@@ -66,23 +50,21 @@ module public Benchmark =
         (opponents: (string * Strategy * Targeting) list)
         (place: int)
         (seed: int)
-        : Async<float> = async {
+        : Async<TimelineStats.Stats> = async {
         let players =
             List.insertAt place (Seat, contender.Strategy, contender.Targeting) opponents
 
         let decider = contender.Deciders Strategy.Decider.Default
 
-        let! final =
+        return!
             Timeline.SimulateWithDecider (System.Random seed) decider players
-            |> AsyncSeq.tryLast
-
-        return final |> Option.map (Share Seat) |> Option.defaultValue 0.0
+            |> AsyncSeq.fold TimelineStats.Update TimelineStats.Empty
     }
 
     /// <summary>
     /// A deal played twice from the same seed and with the seat at the same
-    /// place, first by the contender and then by the reference: the share of
-    /// the win each took.
+    /// place, first by the contender and then by the reference: the stats of
+    /// each game.
     /// </summary>
     let public Duel
         (contender: Contender)
@@ -90,22 +72,28 @@ module public Benchmark =
         (opponents: (string * Strategy * Targeting) list)
         (place: int)
         (seed: int)
-        : Async<float * float> = async {
+        : Async<TimelineStats.Stats * TimelineStats.Stats> = async {
         let! measured = Play contender opponents place seed
         let! referenced = Play reference opponents place seed
         return measured, referenced
     }
 
+    // The share of a game's win the seat took, or of several games' wins on
+    // average
+    let private won (stats: TimelineStats.Stats) : float =
+        stats.Won |> Map.tryFind Seat |> Option.defaultValue 0.0
+
     /// <summary>
     /// What the deals of a table played so far add up to: how many there were,
-    /// the shares of the win the contender and the reference took over them,
-    /// and the sums of the deal by deal differences between the two and of
-    /// their squares, from which the edge and its standard error follow.
+    /// the stats of the games the contender and the reference played, on
+    /// average over the deals, and the sums of the deal by deal differences
+    /// between the shares of the win the two took and of their squares, from
+    /// which the edge and its standard error follow.
     /// </summary>
     type public Tally = {
         Deals: int
-        Measured: float
-        Reference: float
+        Measured: TimelineStats.Stats
+        Reference: TimelineStats.Stats
         Difference: float
         Squares: float
     } with
@@ -115,36 +103,54 @@ module public Benchmark =
         /// </summary>
         static member public Empty: Tally = {
             Deals = 0
-            Measured = 0.0
-            Reference = 0.0
+            Measured = TimelineStats.Empty
+            Reference = TimelineStats.Empty
             Difference = 0.0
             Squares = 0.0
         }
 
         /// <summary>
-        /// The tally with one more deal: the shares the contender and the
-        /// reference took of it.
+        /// The tally with one more deal: the stats of the games the contender
+        /// and the reference played of it.
         /// </summary>
-        member public tally.Add((measured: float, reference: float)) : Tally =
-            let difference = measured - reference
+        member public tally.Add((measured: TimelineStats.Stats, reference: TimelineStats.Stats)) : Tally =
+            let difference = won measured - won reference
+
+            tally.Merge {
+                Deals = 1
+                Measured = measured
+                Reference = reference
+                Difference = difference
+                Squares = difference * difference
+            }
+
+        /// <summary>
+        /// The tally of the deals of both tallies, such as of deals played
+        /// apart. The stats are means, so tallies merged in another order can
+        /// come out a rounding error apart.
+        /// </summary>
+        member public tally.Merge(other: Tally) : Tally =
+            let deals, others = uint tally.Deals, uint other.Deals
 
             {
-                Deals = tally.Deals + 1
-                Measured = tally.Measured + measured
-                Reference = tally.Reference + reference
-                Difference = tally.Difference + difference
-                Squares = tally.Squares + difference * difference
+                Deals = tally.Deals + other.Deals
+                Measured = TimelineStats.Aggregate (deals, tally.Measured) (others, other.Measured) |> snd
+                Reference =
+                    TimelineStats.Aggregate (deals, tally.Reference) (others, other.Reference)
+                    |> snd
+                Difference = tally.Difference + other.Difference
+                Squares = tally.Squares + other.Squares
             }
 
         /// <summary>
         /// The share of the deals the contender won, ties split.
         /// </summary>
-        member public tally.MeasuredRate: float = tally.Measured / float tally.Deals
+        member public tally.MeasuredRate: float = won tally.Measured
 
         /// <summary>
         /// The share of the deals the reference won, ties split.
         /// </summary>
-        member public tally.ReferenceRate: float = tally.Reference / float tally.Deals
+        member public tally.ReferenceRate: float = won tally.Reference
 
         /// <summary>
         /// How much more of the win the contender took than the reference, on

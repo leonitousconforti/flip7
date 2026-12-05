@@ -77,8 +77,9 @@ let private padLeft (columns: int) (text: string) : string =
 
 /// How a strategy file did at each table so far, against the reference playing
 /// the same deals from the same seats: each table's name, how many sit at it
-/// and its tally; then how many deals were played of how many, the seed they
-/// were dealt from, and how many the file threw on, with the first of them
+/// and its tally, then how the seat played there a game, by the file and by the
+/// reference; then how many deals were played of how many, the seed they were
+/// dealt from, and how many the file threw on, with the first of them
 let public RenderBenchmark
     (name: string)
     (reference: string)
@@ -136,7 +137,43 @@ let public RenderBenchmark
 
             $" {table}{padLeft 6 par}{padLeft 9 (percent tally.MeasuredRate)}{padLeft 9 (percent tally.ReferenceRate)}{padLeft 15 edge}{settled}"
 
-    let lines = [ header; yield! tables |> List.map row ]
+    // What the seat did a game: the counts the inference screen shows of a
+    // player
+    let playedHeader =
+        " "
+        + padRight 26 "per game, file / MEV"
+        + padLeft 13 "points"
+        + padLeft 13 "flip7s"
+        + padLeft 13 "busts"
+        + padLeft 13 "decisions"
+        |> styled [ Ansi.Dim ]
+
+    let played (table: string, _: int, tally: Benchmark.Tally) =
+        let table = padRight 26 (fit 25 table)
+
+        if tally.Deals = 0 then
+            $" {table}"
+        else
+            // The seat's count a game, by the file and then by the reference
+            let pair (format: float -> string) (count: TimelineStats.Stats -> Map<uint, Map<string, float>>) =
+                let perGame (stats: TimelineStats.Stats) =
+                    format (TimelineStats.Total (count stats) Benchmark.Seat)
+
+                padLeft 13 $"{perGame tally.Measured} / {perGame tally.Reference}"
+
+            let points = pair (sprintf "%.0f") (fun stats -> stats.Points)
+            let flip7s = pair (sprintf "%.2f") (fun stats -> stats.Flip7s)
+            let busts = pair (sprintf "%.2f") (fun stats -> stats.Busts)
+            let decisions = pair (sprintf "%.1f") (fun stats -> stats.Decisions)
+            $" {table}{points}{flip7s}{busts}{decisions}"
+
+    let lines = [
+        header
+        yield! tables |> List.map row
+        ""
+        playedHeader
+        yield! tables |> List.map played
+    ]
 
     let bottom = [
         match threw with

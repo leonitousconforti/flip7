@@ -32,8 +32,9 @@ type public Stats = {
     /// Who sat at the game, each at 1: over several games, the share of them
     /// each player sat at
     Seated: Map<string, float>
-    /// Who won the game, each at 1, once someone reaches 200 points: over
-    /// several games, the share of them each player won
+    /// Who won the game, once someone reaches 200 points: the one with the
+    /// most points at 1, or those tied for the most at an even share of it.
+    /// Over several games, the share of them each player won
     Won: Map<string, float>
 }
 
@@ -99,12 +100,13 @@ let public Update (stats: Stats) (instant: Instant) : Stats =
             instant.Players |> List.fold (fun best player -> max best player.FirmScore) 0u
 
         if best >= 200u then
+            let leaders = instant.Players |> List.filter (fun player -> player.FirmScore = best)
+
             {
                 stats with
                     Won =
-                        instant.Players
-                        |> List.filter (fun player -> player.FirmScore = best)
-                        |> List.map (fun player -> player.Name, 1.0)
+                        leaders
+                        |> List.map (fun player -> player.Name, 1.0 / float leaders.Length)
                         |> Map.ofList
             }
         else
@@ -139,15 +141,24 @@ let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * 
     let mean (a: float) (b: float) : float =
         (a * weight1 + b * weight2) / (weight1 + weight2)
 
+    // Every key of the first map, merged with the second's or zero, then the
+    // keys only the second has. Mapping the first keeps its shape rather than
+    // building a map afresh, which is several times faster when a few games
+    // are added into the mean of many
     let merge (zero: 'v) (combine: 'v -> 'v -> 'v) (a: Map<'k, 'v>) (b: Map<'k, 'v>) : Map<'k, 'v> =
-        Seq.append (Map.keys a) (Map.keys b)
-        |> Seq.distinct
-        |> Seq.map (fun key ->
-            let valueA = a |> Map.tryFind key |> Option.defaultValue zero
-            let valueB = b |> Map.tryFind key |> Option.defaultValue zero
-            key, combine valueA valueB
-        )
-        |> Map.ofSeq
+        let fromA =
+            a
+            |> Map.map (fun key valueA -> combine valueA (b |> Map.tryFind key |> Option.defaultValue zero))
+
+        b
+        |> Map.fold
+            (fun merged key valueB ->
+                if a.ContainsKey key then
+                    merged
+                else
+                    merged |> Map.add key (combine zero valueB)
+            )
+            fromA
 
     let meanByRound = merge Map.empty (merge 0.0 mean)
 
@@ -163,6 +174,15 @@ let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * 
         Seated = merge 0.0 mean stats1.Seated stats2.Seated
         Won = merge 0.0 mean stats1.Won stats2.Won
     }
+
+/// <summary>
+/// A player's count over every round of a game, of one of the counts kept by
+/// round, such as their points: over several games, per game.
+/// </summary>
+let public Total (byRound: Map<uint, Map<string, float>>) (player: string) : float =
+    byRound
+    |> Map.toSeq
+    |> Seq.sumBy (fun (_, players) -> players |> Map.tryFind player |> Option.defaultValue 0.0)
 
 /// <summary>
 /// Stats paired with the games they cover, written out a line for each count.

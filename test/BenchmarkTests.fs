@@ -4,29 +4,6 @@ open Xunit
 open Flip7
 open Support
 
-// A finished game at which each player stands at a score
-let private finished (scores: (string * uint) list) : Instant = {
-    Event = RoundEnded Map.empty
-    Players =
-        scores
-        |> List.map (fun (name, score) -> Player.Make(name, Strategy.AlwaysStands, firmScore = score))
-    Deck = Deck.Full
-    Discards = Deck.Empty
-}
-
-// ---- Share ----
-
-[<Fact>]
-let ``the winner alone takes the whole win, and those tied for the most points split it`` () =
-    let alone = finished [ "You", 205u; "Bob", 180u ]
-    Assert.Equal(1.0, Benchmark.Share "You" alone)
-    Assert.Equal(0.0, Benchmark.Share "Bob" alone)
-
-    let tied = finished [ "You", 210u; "Bob", 210u; "Carol", 120u ]
-    Assert.Equal(0.5, Benchmark.Share "You" tied)
-    Assert.Equal(0.5, Benchmark.Share "Bob" tied)
-    Assert.Equal(0.0, Benchmark.Share "Carol" tied)
-
 // ---- Play and Duel ----
 
 let private opponents: Lineup = [
@@ -82,11 +59,19 @@ let ``the seat plays at the place it is given`` () =
 
 // ---- Tally ----
 
+// The stats of a game the seat took a share of the win of
+let private took (share: float) : TimelineStats.Stats = {
+    TimelineStats.Empty with
+        Won = Map [ Benchmark.Seat, share ]
+}
+
 [<Fact>]
 let ``the edge is the mean of the deal by deal differences, and its error how they spread`` () =
     let tally =
         [ 1.0, 0.0; 0.0, 0.0; 1.0, 1.0; 0.5, 0.0 ]
-        |> List.fold (fun (tally: Benchmark.Tally) shares -> tally.Add shares) Benchmark.Tally.Empty
+        |> List.fold
+            (fun (tally: Benchmark.Tally) (measured, reference) -> tally.Add((took measured, took reference)))
+            Benchmark.Tally.Empty
 
     Assert.Equal(4, tally.Deals)
     Assert.Equal(2.5 / 4.0, tally.MeasuredRate, 1e-12)
@@ -100,5 +85,40 @@ let ``the edge is the mean of the deal by deal differences, and its error how th
 
 [<Fact>]
 let ``a single deal has no standard error`` () =
-    let tally = Benchmark.Tally.Empty.Add((1.0, 0.0))
+    let tally = Benchmark.Tally.Empty.Add((took 1.0, took 0.0))
     Assert.Equal(None, tally.StandardError)
+
+[<Fact>]
+let ``tallies merged are the tally of all their deals`` () =
+    let deals = [
+        took 1.0, took 0.0
+        took 0.0, took 0.0
+        took 1.0, took 1.0
+        took 0.5, took 0.0
+    ]
+    let add (tally: Benchmark.Tally) games = tally.Add games
+    let whole = deals |> List.fold add Benchmark.Tally.Empty
+
+    let merged =
+        (deals |> List.take 2 |> List.fold add Benchmark.Tally.Empty)
+            .Merge(deals |> List.skip 2 |> List.fold add Benchmark.Tally.Empty)
+
+    Assert.Equal(whole.Deals, merged.Deals)
+    Assert.Equal(whole.MeasuredRate, merged.MeasuredRate, 1e-12)
+    Assert.Equal(whole.ReferenceRate, merged.ReferenceRate, 1e-12)
+    Assert.Equal(whole.Edge, merged.Edge, 1e-12)
+    Assert.Equal(whole.StandardError.Value, merged.StandardError.Value, 1e-12)
+
+[<Fact>]
+let ``each side's stats are the mean of its games'`` () =
+    let scored (points: float) : TimelineStats.Stats = {
+        TimelineStats.Empty with
+            Points = Map [ 1u, Map [ Benchmark.Seat, points ] ]
+    }
+
+    let tally =
+        [ scored 10.0, scored 20.0; scored 30.0, scored 40.0 ]
+        |> List.fold (fun (tally: Benchmark.Tally) games -> tally.Add games) Benchmark.Tally.Empty
+
+    Assert.Equal(20.0, TimelineStats.Total tally.Measured.Points Benchmark.Seat, 1e-12)
+    Assert.Equal(30.0, TimelineStats.Total tally.Reference.Points Benchmark.Seat, 1e-12)

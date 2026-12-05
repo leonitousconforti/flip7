@@ -58,6 +58,23 @@ let public DefaultDeals = 1000
 // The extensions of the files at hand a strategy is read from
 let private scripts = [ ".fsx"; ".fs" ]
 
+// How many of a table's deals a game is played in a batch of, whose tally is
+// posted once they are all played. Merging a tally into its table's takes the
+// program drawing the benchmark longer the more players and rounds the table
+// has seen, so merging every deal there would hold the games back
+let private batchSize = 10
+
+// What a table has tallied so far: its batches of deals merged in the order
+// they were dealt, how many batches that is, and the batches played ahead of
+// one still being played, by their place in that order. The stats are means,
+// so batches merged in the order they happened to finish in could come out a
+// rounding error apart from one run to the next
+type private Tallied = {
+    Tally: Flip7.Benchmark.Tally
+    Batches: int
+    Ahead: Map<int, Flip7.Benchmark.Tally>
+}
+
 // Where the benchmark is
 [<RequireQualifiedAccess>]
 type private Stage =
@@ -83,7 +100,7 @@ type private Model = {
     // Whether the files are being listed: turning this on is what requests it
     Listing: bool
     // How each table has done so far, by name
-    Tallies: Map<string, Flip7.Benchmark.Tally>
+    Tallies: Map<string, Tallied>
     // How many deals have been played at any table, thrown on or not
     Played: int
     // How many deals the file threw on, and on the first of them, where and why
@@ -97,7 +114,7 @@ type private Msg =
     | Listed of string list
     | Opened of Result<(string * string) option, string>
     | Compiled of Result<StrategyFile.Loaded, string list>
-    | Played of table: string * shares: (float * float)
+    | Played of table: string * batch: int * tally: Flip7.Benchmark.Tally
     | Threw of seed: int * problem: string
 
 type private Effect =
@@ -175,16 +192,37 @@ let private update (given: bool) (msg: Msg) (model: Model) : Model =
         | Stage.Compiling(name, _), Error said -> { model with Stage = Stage.Failed(name, said) }
         | _ -> model
 
-    | Played(table, shares) ->
-        let tally =
+    | Played(table, batch, tally) ->
+        let tallied =
             model.Tallies
             |> Map.tryFind table
-            |> Option.defaultValue Flip7.Benchmark.Tally.Empty
+            |> Option.defaultValue {
+                Tally = Flip7.Benchmark.Tally.Empty
+                Batches = 0
+                Ahead = Map.empty
+            }
+
+        // Merges the batches next in order, as far as they have been played
+        let rec merge (tallied: Tallied) : Tallied =
+            match tallied.Ahead |> Map.tryFind tallied.Batches with
+            | Some next ->
+                merge {
+                    Tally = tallied.Tally.Merge next
+                    Batches = tallied.Batches + 1
+                    Ahead = tallied.Ahead |> Map.remove tallied.Batches
+                }
+            | None -> tallied
+
+        let tallied =
+            merge {
+                tallied with
+                    Ahead = tallied.Ahead |> Map.add batch tally
+            }
 
         {
             model with
-                Tallies = model.Tallies |> Map.add table (tally.Add shares)
-                Played = model.Played + 1
+                Tallies = model.Tallies |> Map.add table tallied
+                Played = model.Played + tally.Deals
         }
 
     | Threw(seed, problem) -> {
@@ -232,30 +270,36 @@ let private workers () : int =
     Threading.ThreadPool.GetMaxThreads(&most, &io)
     max 1 (min Environment.ProcessorCount (most - 2))
 
-// Plays every deal at every table, a few at a time, deal by deal so that the
-// tables fill together, posting how each went
+// Plays every deal at every table, a few batches at a time, batch by batch so
+// that the tables fill together, posting how each batch went
 let private play (file: StrategyFile.Loaded) (deals: int) (seed: int) (dispatch: Msg -> unit) : Async<unit> =
     let contender = StrategyFile.Contender file
 
     [
-        for deal in 0 .. deals - 1 do
+        for batch in 0 .. (deals - 1) / batchSize do
             for table in tables ->
                 async {
-                    let opponents = table.Opponents deal
+                    let first = batch * batchSize
+                    let tally = ref Flip7.Benchmark.Tally.Empty
 
-                    // The seat moves round the table from deal to deal, so no
-                    // place's advantage falls to either side
-                    let place = deal % (opponents.Length + 1)
-                    let seed = seed + deal
+                    for deal in first .. min deals (first + batchSize) - 1 do
+                        let opponents = table.Opponents deal
 
-                    try
-                        let! shares = Flip7.Benchmark.Duel contender reference opponents place seed
-                        dispatch (Played(table.Name, shares))
-                    with error ->
-                        dispatch (Threw(seed, problem error))
+                        // The seat moves round the table from deal to deal, so
+                        // no place's advantage falls to either side
+                        let place = deal % (opponents.Length + 1)
+                        let seed = seed + deal
+
+                        try
+                            let! games = Flip7.Benchmark.Duel contender reference opponents place seed
+                            tally.Value <- tally.Value.Add games
+                        with error ->
+                            dispatch (Threw(seed, problem error))
+
+                    dispatch (Played(table.Name, batch, tally.Value))
                 }
     ]
-    |> fun games -> Async.Parallel(games, workers ())
+    |> fun batches -> Async.Parallel(batches, workers ())
     |> Async.Ignore
 
 let private execute
@@ -333,6 +377,7 @@ let private view (deals: int) (seed: int) (model: Model) : string =
                 (table.Opponents 0).Length + 1,
                 model.Tallies
                 |> Map.tryFind table.Name
+                |> Option.map (fun tallied -> tallied.Tally)
                 |> Option.defaultValue Flip7.Benchmark.Tally.Empty
         ]
 
