@@ -43,13 +43,6 @@ let public RenderPicks
 
     let rows = picker |> MultiSelect.View width pickRows (Games.Row games)
 
-    // A player's tally over every round, per game picked, then per game they
-    // sat at
-    let total (byRound: Map<uint, Map<string, float>>) (name: string) : float =
-        byRound
-        |> Map.toSeq
-        |> Seq.sumBy (fun (_, players) -> players |> Map.tryFind name |> Option.defaultValue 0.0)
-
     let summary =
         let state = [
             if counted > 0u then
@@ -84,7 +77,10 @@ let public RenderPicks
             let shown = if players.Length > 5 then 4 else 5
 
             for name, seated in List.truncate shown players do
-                let perGame (byRound: Map<uint, Map<string, float>>) = total byRound name / seated
+                // A player's count over every round, per game picked, then per
+                // game they sat at
+                let perGame (byRound: Map<uint, Map<string, float>>) =
+                    TimelineStats.Total byRound name / seated
                 let won = stats.Won |> Map.tryFind name |> Option.defaultValue 0.0
 
                 // Both are shares of the games picked, so their ratio is the
