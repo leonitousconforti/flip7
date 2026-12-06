@@ -1,4 +1,54 @@
 # Changelog
+## 0.4.3 (2026-12-06)
+
+### Features
+
+#### Export games
+
+`flip7 export` lists the games recorded under `timelines/`, or another directory
+given, and the menu's "export games" lists the games kept, each with who was
+seated at it, to save any of them as a zip: Space picks a game, `a` picks them
+all, and Enter exports those picked, or the one highlighted when none are. The
+terminal app saves the zip into the downloads folder: on Linux, the one
+`XDG_DOWNLOAD_DIR` names, in the environment or in `user-dirs.dirs`, and
+otherwise Downloads in the home directory. The web app has the browser download
+it. The zip keeps each game as the terminal app records it under `timelines/`,
+so its games can be replayed once unzipped there.
+
+The library's `Persistence.Zip.Make` makes the zip, so a program using the
+package can zip games too, from wherever it reads them.
+
+#### Import games
+
+`flip7 import` lists the zips in the downloads folder, or opens the zip given,
+and the menu's "import games" lists the zips at hand: on the web, the file
+dialog and the zips dropped on the page. A zip's games are listed with who was
+seated at each and what each is to the games kept: new, kept already, perhaps
+under another name, kept but some instants short, played on differently, or
+unreadable. Games are told apart by how they open, the players who draw first
+and what they draw, rather than by name, so a game kept under another name on
+another device is still the same game. Enter imports the games picked: a new
+game is kept under its name, or a second later when another game has it, the
+instants a game kept is short are added to it, and a game played on
+differently is kept as a game of its own. New games and short ones start
+picked.
+
+The library's `Persistence.Zip.Open` opens the zip, reading only the files of
+the games in it and refusing one too big to be a game's, and
+`Persistence.Zip.Timelines` reads its games whole, so a program using the
+package can take in games from a zip too.
+
+#### Win rates from the timeline stats
+
+`TimelineStats.WinRate` gives the share of the games a player sat at that they
+won, with its standard error, from stats averaged over several games.
+`TimelineStats.Total` adds up one of a player's counts kept by round, such as
+their points, over every round of a game, or per game over several.
+
+`TimelineStats.Stats.Won` now splits a tie for the most points evenly, so the
+shares of a game's win add up to one, where every player tied for the most had
+a whole win.
+
 ## 0.4.2 (2026-12-05)
 
 ### Features
