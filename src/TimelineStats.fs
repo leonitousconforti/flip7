@@ -32,8 +32,9 @@ type public Stats = {
     /// Who sat at the game, each at 1: over several games, the share of them
     /// each player sat at
     Seated: Map<string, float>
-    /// Who won the game, each at 1, once someone reaches 200 points: over
-    /// several games, the share of them each player won
+    /// Who won the game, once someone reaches 200 points: the one with the
+    /// most points at 1, or those tied for the most at an even share of it.
+    /// Over several games, the share of them each player won
     Won: Map<string, float>
 }
 
@@ -99,12 +100,13 @@ let public Update (stats: Stats) (instant: Instant) : Stats =
             instant.Players |> List.fold (fun best player -> max best player.FirmScore) 0u
 
         if best >= 200u then
+            let leaders = instant.Players |> List.filter (fun player -> player.FirmScore = best)
+
             {
                 stats with
                     Won =
-                        instant.Players
-                        |> List.filter (fun player -> player.FirmScore = best)
-                        |> List.map (fun player -> player.Name, 1.0)
+                        leaders
+                        |> List.map (fun player -> player.Name, 1.0 / float leaders.Length)
                         |> Map.ofList
             }
         else
@@ -163,6 +165,33 @@ let public Aggregate ((games1, stats1): uint * Stats) ((games2, stats2): uint * 
         Seated = merge 0.0 mean stats1.Seated stats2.Seated
         Won = merge 0.0 mean stats1.Won stats2.Won
     }
+
+/// <summary>
+/// A player's count over every round of a game, of one of the counts kept by
+/// round, such as their points: over several games, per game.
+/// </summary>
+let public Total (byRound: Map<uint, Map<string, float>>) (player: string) : float =
+    byRound
+    |> Map.toSeq
+    |> Seq.sumBy (fun (_, players) -> players |> Map.tryFind player |> Option.defaultValue 0.0)
+
+/// <summary>
+/// The share of the games a player sat at that they won, ties split, and its
+/// standard error, from stats paired with the games they cover, or None before
+/// they have sat at two. A share p of n games won spreads no more than a coin
+/// landing that way as often does, so the error is taken as
+/// sqrt(p (1 - p) / n), which it is when no game was tied.
+/// </summary>
+let public WinRate ((games, stats): uint * Stats) (player: string) : (float * float) option =
+    let seated =
+        round ((stats.Seated |> Map.tryFind player |> Option.defaultValue 0.0) * float games)
+
+    if seated < 2.0 then
+        None
+    else
+        let won = (stats.Won |> Map.tryFind player |> Option.defaultValue 0.0) * float games
+        let rate = won / seated
+        Some(rate, sqrt (rate * (1.0 - rate) / seated))
 
 /// <summary>
 /// Stats paired with the games they cover, written out a line for each count.
