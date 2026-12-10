@@ -10,13 +10,12 @@
 // step costs, and whether every seed pinned is the true one. The oracle needs
 // no strategy, so the lineups only change how fast cards come out.
 //
-// A game started further along a Random, as stats.fsx's are after a thread's
-// first game, or as the terminal app's were while it shuffled the lineup on the
-// Random it dealt from, leaves the oracle no seed: it takes the Random to be
-// fresh at the TableSeated instant. Seeds agree with such a game only by
-// chance, so for each lineup the script also plays as many games on Randoms
-// that drew once before the game and reports how many ever showed a seed as
-// pinned.
+// A game started further along a Random, as the terminal app's were while it
+// shuffled the lineup on the Random it dealt from, leaves the oracle no seed:
+// it takes the Random to be fresh at the TableSeated instant. Seeds agree with
+// such a game only by chance, so for each lineup the script also plays as many
+// games on Randoms that drew once before the game and reports how many ever
+// showed a seed as pinned.
 
 #r "nuget: FSharp.Control.AsyncSeq, 4.15.0"
 
