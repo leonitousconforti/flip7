@@ -92,14 +92,14 @@
             "automerge": false
         },
         {
-            "description": "Never automerge the .NET SDK in global.json: the nix flake pins sdk_11_0-bin, so the dev shell breaks until nixpkgs ships the same patch",
+            "description": "Don't bump the .NET SDK in global.json: it names the oldest SDK that builds the repo and rolls forward to newer ones, so a bump only breaks the nix dev shell until nixpkgs ships that SDK",
             "matchManagers": [
                 "nuget"
             ],
             "matchDepTypes": [
                 "dotnet-sdk"
             ],
-            "automerge": false
+            "enabled": false
         }
     ]
 }
