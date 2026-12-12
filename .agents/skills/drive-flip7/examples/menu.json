@@ -1,0 +1,19 @@
+[
+    { "until": "what would you like to do?" },
+    { "shot": "menu" },
+    { "press": "ArrowDown" },
+    { "press": "Enter" },
+    { "until": "simulate: seat the table" },
+    { "shot": "simulate form" },
+    { "press": "Escape" },
+    { "until": "what would you like to do?" },
+    { "press": "Home" },
+    { "press": "ArrowDown", "times": 2 },
+    { "press": "Enter" },
+    { "until": "replay: newest first" },
+    { "shot": "replay list" },
+    { "press": "Escape" },
+    { "until": "what would you like to do?" },
+    { "press": "End" },
+    { "shot": "menu at its end" }
+]
