@@ -177,17 +177,6 @@ module private Picking =
         else
             name
 
-    // How many instants of a game are kept here: from the first up to the
-    // first that is not
-    let countKept (host: Mvu.Host) (game: string) : Async<int> =
-        let rec from (index: int) = async {
-            match! Persistence.ExistsAsync(host.Persistence.Read game index) with
-            | true -> return! from (index + 1)
-            | false -> return index
-        }
-
-        from 0
-
     // Keeps a game's instants from an index on, each at its own index
     let keep (write: int -> Persistence.InstantFileWriter) (from: int) (instants: Instant list) : Async<unit> =
         instants
@@ -218,7 +207,7 @@ module private Picking =
                     | _, Error problem -> return Failed problem :: outcomes, taken
                     | Behind(kept, _), Ok instants ->
                         try
-                            let! count = countKept host kept
+                            let! count = Persistence.CountAsync(host.Persistence.Read kept)
                             do! keep (host.Persistence.Write kept) count instants
 
                             if count < instants.Length then

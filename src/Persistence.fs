@@ -204,6 +204,37 @@ module public Persistence =
         })
 
     /// <summary>
+    /// Counts the instants of a timeline kept through read, as ReadTimeline
+    /// reads them: every instant from 0 up to the first that is not kept. None
+    /// of them is read, and only some say whether they are kept: an index past
+    /// the last is found by doubling, then the count between it and the last
+    /// index known kept by halving, so a timeline of n instants asks about
+    /// some 2 log2 n of them.
+    /// </summary>
+    let public CountAsync (read: int -> InstantFileReader) : Async<int> =
+        let kept (index: int) = ExistsAsync(read index)
+
+        // Every index below low is kept, and high is not
+        let rec narrow (low: int) (high: int) : Async<int> = async {
+            if low >= high then
+                return low
+            else
+                let middle = (low + high) / 2
+
+                match! kept middle with
+                | true -> return! narrow (middle + 1) high
+                | false -> return! narrow low middle
+        }
+
+        let rec widen (low: int) (probe: int) : Async<int> = async {
+            match! kept probe with
+            | true -> return! widen (probe + 1) (2 * probe + 1)
+            | false -> return! narrow low probe
+        }
+
+        widen 0 0
+
+    /// <summary>
     /// A zip of games opened: the text of each file of each instant of each
     /// game in it.
     /// </summary>
