@@ -27,8 +27,16 @@ declare global {
 const terminalElement = document.getElementById("terminal")!;
 const terminal = createTerminal(terminalElement);
 
+// What covers the page while .NET downloads and starts, until it draws its
+// first frame, and the line of it that says so
+const loading = document.getElementById("loading")!;
+const status = document.getElementById("status")!;
+
 globalThis.flip7 = {
-    show: terminal.show,
+    show: (frame) => {
+        loading.remove();
+        terminal.show(frame);
+    },
     nextKey: terminal.nextKey,
     games: storage.games,
     read: storage.read,
@@ -49,12 +57,19 @@ navigator.storage?.persist?.();
 // waits), and a few to spare
 const threads = Math.min(navigator.hardwareConcurrency || 4, 16);
 
-const { runMain } = await dotnet
-    .withConfig({
-        pthreadPoolInitialSize: threads + 10,
-        pthreadPoolUnusedSize: 1,
-    })
-    .withEnvironmentVariable("FLIP7_THREADS", String(threads))
-    .create();
+// A runtime that fails to download or start says why where it said it was
+// loading
+try {
+    const { runMain } = await dotnet
+        .withConfig({
+            pthreadPoolInitialSize: threads + 10,
+            pthreadPoolUnusedSize: 1,
+        })
+        .withEnvironmentVariable("FLIP7_THREADS", String(threads))
+        .create();
 
-await runMain();
+    await runMain();
+} catch (error) {
+    status.textContent = String(error);
+    throw error;
+}
