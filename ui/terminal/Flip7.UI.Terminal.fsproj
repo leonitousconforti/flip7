@@ -10,6 +10,8 @@
     <Compile Include="ConsolePersistence.fs" />
     <Compile Include="ConsoleDownloads.fs" />
     <Compile Include="ConsoleUploads.fs" />
+    <Compile Include="ConsolePeers.fs" />
+    <Compile Include="ConsoleClipboard.fs" />
     <Compile Include="ConsoleHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
@@ -20,6 +22,7 @@
 
   <ItemGroup>
     <PackageReference Include="Argu" Version="6.2.5" />
+    <PackageReference Include="SIPSorcery" Version="10.0.17" />
   </ItemGroup>
 
 </Project>

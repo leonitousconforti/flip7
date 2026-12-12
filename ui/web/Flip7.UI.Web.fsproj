@@ -20,12 +20,27 @@
     <Compile Include="BrowserPersistence.fs" />
     <Compile Include="BrowserDownloads.fs" />
     <Compile Include="BrowserUploads.fs" />
+    <Compile Include="BrowserPeers.fs" />
+    <Compile Include="BrowserClipboard.fs" />
     <Compile Include="BrowserHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
+  </ItemGroup>
+
+  <!-- System.Text.Json writes Wire's messages and codes by reflection, which a
+       trimmed app turns off unless asked for, as here. Trimming keeps only what
+       code names, and that reflection reads FSharp.Core and the messages' own
+       types by name, so their assemblies are kept whole -->
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="FSharp.Core" />
+    <TrimmerRootAssembly Include="Flip7" />
+    <TrimmerRootAssembly Include="Flip7.UI" />
   </ItemGroup>
 
   <ItemGroup>
