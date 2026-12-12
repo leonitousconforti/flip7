@@ -127,6 +127,34 @@ let public Lineup (names: string list) (seed: int) : Seat list =
     @ (drawn |> List.map (fst >> Seat.Bot))
     |> List.sortBy (fun _ -> shuffler.Next())
 
+/// The table a game kept was played at, read off its first instant, as Run
+/// seats it: a person asked at their turns, Sage, or a bot under its name
+/// playing its strategy at random, in every seat. A game seating anyone else,
+/// such as a simulated one, or a table Check refuses, was not played at a table
+/// here, and gives None
+let public SeatsOf (seated: Instant) : Seat list option =
+    let seats =
+        seated.Players
+        |> List.map (fun player ->
+            match player.Strategy, player.Targeting with
+            | Strategy.Custom asks, Targeting.ChoosesExternally aims when
+                asks = terminalPrompt && aims = terminalPrompt
+                ->
+                Some(Seat.Person player.Name)
+            | Strategy.Custom asks, Targeting.ChoosesExternally aims when
+                asks = sageName && aims = sageName && player.Name = sageName
+                ->
+                Some Seat.Sage
+            | strategy, Targeting.ChoosesRandomly when List.contains (player.Name, strategy) Bots ->
+                Some(Seat.Bot player.Name)
+            | _ -> None
+        )
+
+    if List.forall Option.isSome seats then
+        seats |> List.choose id |> Check |> Result.toOption
+    else
+        None
+
 // Some of the bots play strategies between the points of the default candidate
 // grid, which no study over it could ever name, so Sage studies everyone over
 // the grid and every bot's own strategy. Every bot aims at random, which the
@@ -182,8 +210,9 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
     return! Study.ContinueWith 0.1 (current |> Array.collect snd |> Array.map snd) studied
 }
 
-// What Sage knows of everyone before a game: every game played here before,
-// read before the game is kept. A timeline is read whole before it is studied,
+// What Sage knows of everyone before a game: every game played here before, but
+// the one named, if any, which is the game itself when it is continued, read
+// before the game is kept. A timeline is read whole before it is studied,
 // so that one that cannot be read, such as one written by an older version, is
 // skipped rather than studied in part. Simulated games are written under the
 // same root with whatever names and strategies were asked for, and games were
@@ -195,7 +224,7 @@ let public StudyOf (games: (string * Instant list) seq) : Async<Study> = async {
 // it asks of that seat. Reading takes some 50 ms a game on disk, so a long
 // history keeps the screen blank for seconds, and a line says why until the
 // first frame draws over it
-let private studyHere (host: Mvu.Host) : Async<Study> = async {
+let private studyHere (host: Mvu.Host) (except: string option) : Async<Study> = async {
     let studies (seated: Instant) : bool =
         seated.Players |> List.exists (fun player -> player.Strategy.IsCustom)
         && seated.Players
@@ -208,6 +237,7 @@ let private studyHere (host: Mvu.Host) : Async<Study> = async {
            )
 
     let! games = host.Persistence.Games
+    let games = games |> List.filter (fun game -> Some game <> except)
 
     match games.Length with
     | 0 -> ()
@@ -603,29 +633,21 @@ let private readOf (sage: Sage) (name: string) : string =
     | None, Some aiming -> $"Sage never saw {name} decide, but read them {aiming}"
     | None, None -> $"Sage never saw {name} decide"
 
-/// Plays a game at a table on a host, returning what to say once the game is
-/// off the screen, since anything shown while the game is on screen is drawn
-/// over, and the seed it dealt, so that each app can say how to deal the game
-/// again. A table Check refuses raises ArgumentException with what is wrong
-let public Run
+// Plays a game at a table on a host, under its name and dealt from its Random,
+// returning what to say once the game is off the screen. A game that has kept
+// no instants yet is dealt from the start, and one that has kept some plays on
+// from the last of them, which the screen opens on
+let private sit
     (host: Mvu.Host)
-    (seatsAsGiven: Seat list)
-    (seed: int option)
+    (seats: Seat list)
+    (game: string)
+    (random: Random)
+    (kept: Instant list)
     (pace: int option)
-    : Async<string list * int> = async {
-    let seats =
-        match Check seatsAsGiven with
-        | Ok seats -> seats
-        | Error problem -> raise (ArgumentException problem)
-
+    : Async<string list> = async {
     let humanNames = peopleAt seats
 
     let sageSeated = seats |> List.contains Seat.Sage
-
-    // A seed is drawn even when none is given, so that the game can be dealt
-    // again from what is said at the end
-    let seed = seed |> Option.defaultWith (fun () -> Random.Shared.Next())
-    let random = Random(seed)
 
     let paceMs = defaultArg pace paceMilliseconds
 
@@ -642,19 +664,21 @@ let public Run
 
     let! sage = async {
         if sageSeated then
-            let! study = studyHere host
+            let! study = studyHere host (Some game)
             return Some(Sage(sageName, study = study))
         else
             return None
     }
 
-    let game = Mvu.Host.NameNow()
-
     use store = Scrubber.Open host game (Some paceMs) None
+
+    // The instants kept so far are taken in as soon as each is read, rather
+    // than one each pace, since the screen opens on the last of them
+    store.CatchUp kept.Length
 
     // Instants written so far: the driver advances it, and the decider stamps
     // each prompt with it so the viewer can catch up before asking
-    let mutable written = 0
+    let mutable written = kept.Length
 
     // The one reply channel. The engine suspends at each prompt, so prompts are
     // strictly sequential and a single shared channel is safe by construction;
@@ -737,8 +761,8 @@ let public Run
 
         // Every instant drained so far, newest first, so that a game continued
         // after an edit shows its deciders the whole game rather than only what
-        // came after the edit
-        let mutable drained: Instant list = []
+        // came after the edit, starting from the instants kept before
+        let mutable drained: Instant list = List.rev kept
 
         let rec drain (timeline: Timeline) : Async<unit> = async {
             try
@@ -756,7 +780,12 @@ let public Run
                 return! drain fork
         }
 
-        let driver = (random, decide, players) |||> Timeline.SimulateWithDecider |> drain
+        let timeline =
+            match kept with
+            | [] -> (random, decide, players) |||> Timeline.SimulateWithDecider
+            | kept -> Observation.ContinueWith random decide kept
+
+        let driver = drain timeline
 
         Async.StartAsTask driver
 
@@ -768,7 +797,10 @@ let public Run
 
     let! _, driver =
         Mvu.run host {
-            Init = init
+            Init = {
+                init with
+                    Scrubber = { Scrubber.Empty with Cursor = max 0 (kept.Length - 1) }
+            }
             Update = update
             Effects = effects
             Execute = execute
@@ -787,5 +819,56 @@ let public Run
         | Some sage -> humanNames |> List.map (readOf sage)
         | None -> []
 
+    return said
+}
+
+/// Plays a game at a table on a host, returning what to say once the game is
+/// off the screen, since anything shown while the game is on screen is drawn
+/// over, and the seed it dealt, so that each app can say how to deal the game
+/// again. A table Check refuses raises ArgumentException with what is wrong
+let public Run
+    (host: Mvu.Host)
+    (seatsAsGiven: Seat list)
+    (seed: int option)
+    (pace: int option)
+    : Async<string list * int> = async {
+    let seats =
+        match Check seatsAsGiven with
+        | Ok seats -> seats
+        | Error problem -> raise (ArgumentException problem)
+
+    // A seed is drawn even when none is given, so that the game can be dealt
+    // again from what is said at the end
+    let seed = seed |> Option.defaultWith (fun () -> Random.Shared.Next())
+    let random = Random(seed)
+
+    let! said = sit host seats (Mvu.Host.NameNow()) random [] pace
     return said, seed
+}
+
+/// Plays on a game a host keeps from the last instant it kept, at the table
+/// SeatsOf reads off its first, returning what to say once the game is off the
+/// screen. Sage, when seated, studies every other game played here, and follows
+/// this one from its start, as it would have had the game never stopped. Once
+/// the cards dealt so far pin the seed the game was dealt from, it deals on from
+/// where that seed had got to, the very cards it would have dealt, and otherwise,
+/// such as after an edit, from a seed drawn afresh. A game over continues with
+/// nothing, and one not played at a table here raises ArgumentException
+let public Continue (host: Mvu.Host) (game: string) (pace: int option) : Async<string list> = async {
+    let! kept =
+        Persistence.ReadTimeline(host.Persistence.Read game) |> AsyncSeq.toListAsync
+
+    let seats =
+        kept
+        |> List.tryHead
+        |> Option.bind SeatsOf
+        |> Option.defaultWith (fun () -> raise (ArgumentException $"{game} was not played at a table here."))
+
+    let random =
+        kept
+        |> List.fold Oracle.Observe Oracle.Start
+        |> Oracle.RandomOf
+        |> Option.defaultWith (fun () -> Random())
+
+    return! sit host seats game random kept pace
 }
