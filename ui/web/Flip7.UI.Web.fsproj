@@ -5,6 +5,10 @@
     <TargetFramework>net11.0</TargetFramework>
     <WasmEnableThreads>true</WasmEnableThreads>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Every compile of a strategy file loads a copy of FSharp.Core of its
+         own (see BrowserCompiler.fs), which the interpreter runs, so the IL
+         compiling ahead of time would strip from it has to stay -->
+    <WasmStripILAfterAOT>false</WasmStripILAfterAOT>
     <!-- Compiling ahead of time needs the wasm-tools workload, so only a
          publish does, both in the publish itself and in the one the WebAssembly
          SDK nests in it, which clears _IsPublishing -->
@@ -20,12 +24,53 @@
     <Compile Include="BrowserPersistence.fs" />
     <Compile Include="BrowserDownloads.fs" />
     <Compile Include="BrowserUploads.fs" />
+    <Compile Include="BrowserCompiler.fs" />
     <Compile Include="BrowserHost.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Flip7.UI.fsproj" />
+    <ProjectReference Include="..\compiler\Flip7.UI.Compiler.fsproj" />
+  </ItemGroup>
+
+  <!-- The compiler is downloaded only once a strategy file is compiled, and
+       loaded then by BrowserCompiler, which reaches it by reflection alone -->
+  <ItemGroup>
+    <BlazorWebAssemblyLazyLoad Include="Flip7.UI.Compiler.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="FSharp.Compiler.Service.wasm" />
+    <TrimmerRootAssembly Include="Flip7.UI.Compiler" />
+  </ItemGroup>
+
+  <!-- Those copies run in the interpreter, so the compiler compiled ahead of
+       time would only make every visit's download heavier, as would the parts
+       of the framework the page keeps for it alone. The WebAssembly SDK leaves
+       the assemblies this names out of that, by file name, as it says, for
+       "known-huge assemblies specified in csproj" -->
+  <ItemGroup>
+    <_AOT_InternalForceInterpretAssemblies Include="FSharp.Compiler.Service.dll;Flip7.UI.Compiler.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Private.Xml.dll;System.Private.Xml.Linq.dll;System.Xml.Linq.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Linq.Expressions.dll;System.Linq.Queryable.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Reflection.Metadata.dll;System.Collections.Immutable.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Diagnostics.DiagnosticSource.dll;System.Diagnostics.Process.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.ComponentModel.TypeConverter.dll;System.ComponentModel.dll;System.ComponentModel.EventBasedAsync.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Collections.Specialized.dll;System.Collections.NonGeneric.dll;System.Collections.Concurrent.dll;System.ObjectModel.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.IO.Compression.dll;System.IO.MemoryMappedFiles.dll" />
+    <_AOT_InternalForceInterpretAssemblies Include="System.Net.Requests.dll;System.Net.WebClient.dll" />
+  </ItemGroup>
+
+  <!-- What a compiled strategy file links against when it is loaded: the
+       facades the framework's reference assemblies resolve through, kept with
+       every type they forward, and the F# libraries kept whole, so that the
+       file finds whatever it was compiled against -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="System.Runtime" />
+    <TrimmerRootAssembly Include="netstandard" />
+    <TrimmerRootAssembly Include="System.Collections" />
+    <TrimmerRootAssembly Include="System.Linq" />
+    <TrimmerRootAssembly Include="FSharp.Core" />
+    <TrimmerRootAssembly Include="Flip7" />
+    <TrimmerRootAssembly Include="FSharp.Control.AsyncSeq" />
   </ItemGroup>
 
   <ItemGroup>

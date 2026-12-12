@@ -61,9 +61,17 @@ type public HostFiles = {
         use reader = new IO.StreamReader(new IO.MemoryStream(bytes))
         reader.ReadToEnd()
 
+/// How a host compiles strategy files
+type public HostCompiler = {
+    /// Compiles a strategy file, by the name it goes by and its source: the
+    /// bytes of the assembly it makes, or what the compiler said is wrong
+    Compile: string -> string -> Async<Result<byte array, string list>>
+}
+
 /// Where a program runs, with each thing it can do there grouped as a record of
 /// its own: the screen it draws on and the keys it reads, where it keeps the
-/// games played, and the files it hands over and takes in
+/// games played, the files it hands over and takes in, and how it compiles
+/// strategy files
 type public Host = {
     /// The screen it draws on and the keys it reads
     Display: HostDisplay
@@ -71,6 +79,8 @@ type public Host = {
     Persistence: HostPersistence
     /// The files it hands over as downloads and takes in as uploads
     Files: HostFiles
+    /// How it compiles strategy files
+    Compiler: HostCompiler
 } with
 
     /// How a game's name writes when it started, to the second, so that games
