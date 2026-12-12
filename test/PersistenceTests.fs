@@ -194,6 +194,40 @@ let ``a continuation appends to a persisted timeline, and a write that crashed i
     Assert.Equal<int list>([ 0..10 ], kept.Instants)
     Assert.Equal<Instant list>(first @ [ edited ], readBack kept)
 
+// Every count from none to a whole game, each as a reader that keeps only the
+// instants before it: the count is how many instants ReadTimeline reads, found
+// by asking whether some 2 log2 n of them are kept rather than every one
+[<Fact>]
+let ``a count of the instants kept is how many ReadTimeline reads, asking about only some of them`` () =
+    let kept = Kept()
+    let game = gameOf 42 |> played
+    writeAll (Persistence.WriteTimelineLazy kept.Write) game
+
+    for count in 0 .. game.Length do
+        let asked = ref 0
+
+        let read (index: int) (file: Persistence.InstantFile) : Async<string option> =
+            if file = Persistence.InstantFile.Event then
+                asked.Value <- asked.Value + 1
+
+            if index < count then
+                kept.Read index file
+            else
+                async { return None }
+
+        let counted = Persistence.CountAsync read |> Async.RunSynchronously
+        let bound = 2 * int (Math.Ceiling(Math.Log2(float count + 1.0))) + 1
+
+        Assert.Equal(count, counted)
+        Assert.True(asked.Value <= bound, $"counting {count} instants asked about {asked.Value}, more than {bound}")
+        Assert.Equal(count, Persistence.ReadTimeline read |> played |> List.length)
+
+    // A write that crashed leaves an instant with no event, which is not kept
+    kept.Write game.Length (Persistence.InstantFile.Player 0u) "Alice"
+    |> Async.RunSynchronously
+
+    Assert.Equal(game.Length, Persistence.CountAsync kept.Read |> Async.RunSynchronously)
+
 // ---- zips ----
 
 // The files an instant of two seats is kept in, in order of their names
