@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The 7 card, boxed as the game draws its cards, in the terminal's
+       colors (see terminal.ts), with a second card fanned out behind it -->
+  <rect x="9" y="3" width="19" height="26" rx="2.5" fill="#f8f8f8" stroke="#241623" stroke-width="2.2" transform="rotate(14 18 16)" />
+  <rect x="3.5" y="4.5" width="19" height="26" rx="2.5" fill="#f8f8f8" stroke="#241623" stroke-width="2.5" />
+  <path d="M8 11H19L12.2 26" fill="none" stroke="#241623" stroke-width="3.4" />
+</svg>
