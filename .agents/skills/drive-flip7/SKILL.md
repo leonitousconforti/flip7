@@ -41,11 +41,11 @@ nix develop -c node .agents/skills/drive-flip7/drive.ts <terminal|web|both> <ste
 | `{ "press": "ArrowDown", "times": 2 }` | presses a key: `Enter`, `Escape`, `Backspace`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character |
 | `{ "type": "Leo" }` | presses each character |
 | `{ "wait": 500 }` | waits some milliseconds |
-| `{ "shot": "label", "seconds": 60 }` | waits until nothing has been drawn for 400 ms and no spinner shows, then prints the screen |
+| `{ "shot": "label", "seconds": 60 }` | waits until something shows, nothing has been drawn for 400 ms and no spinner shows, then prints the screen |
 
 | Option | Means |
 | --- | --- |
-| `--build <dir>` | the terminal app's build to run, rather than `ui/terminal/bin/Debug/net11.0` |
+| `--build <dir>` | the terminal app's build to run, rather than its Debug build in this checkout |
 | `--url <url>` | open the web app there, rather than start its dev server on a free port |
 | `--wwwroot <dir>` | serve a published wwwroot with the headers its threads need, rather than start the dev server |
 | `--games <dir>` | start with the games kept under this timelines directory |
@@ -57,12 +57,16 @@ The terminal app runs in its home with `HOME` set to it, so it never touches
 your games or downloads. The web app gets a fresh Chrome profile, its downloads
 are saved in its home, and its IndexedDB is filled from the home's `timelines`
 before the page opens and written back there when the run ends, so the games
-either app kept are files to read or diff afterwards.
+either app kept are files to read or diff afterwards. The page's file dialog,
+which importing games opens, takes the newest file in its home's `Downloads`
+that it accepts, the file the terminal app lists first, so the same keys import
+the same file in both apps.
 
 With `both`, each shot of the terminal app is compared with the web app's, row
 by row. The exit code is 0 when every step ran and every shot matched, 1 when a
 step failed (its error shows the screen) or shots differ, and 2 for a usage
-error.
+error, such as a step that isn't one or a directory that isn't there, found
+before anything starts.
 
 Examples:
 
@@ -91,13 +95,15 @@ Some screens differ on purpose:
 
 - What is said once the menu or a game is over: the terminal app prints it once
   it has exited, while the page draws it and asks for a reload.
+- The zips to import from: the page lists its file dialog first.
 - Anything drawn at random, such as the bots the play form seats.
 
 ## players.ts
 
 The players behind `drive.ts`, for scripts of your own, in your scratchpad:
-`openTerminal`, `openWeb`, `serveDev` and `serveFolder` start things, and every
-one of them has a `stop`. `until`, `settle` and `runSteps` work on either player.
+`openTerminal`, `openWeb`, `serveDev` and `serveFolder` start things, every one
+of them has a `stop`, and an interrupted script stops them all. `until`,
+`settle` and `runSteps` work on either player.
 
 ```ts
 import { openTerminal, settle, until } from "<repository>/.agents/skills/drive-flip7/players.ts";
@@ -137,9 +143,18 @@ printfn "%s" (plain (memory.Settle()))
 `examples/menu.fsx` walks the tour of `examples/menu.json` and prints the same
 screens as `drive.ts`.
 
+To run a scenario on another checkout's build, such as main's in a worktree,
+leave the `#load` out of it and load that checkout's copy instead:
+
+```sh
+nix develop -c dotnet fsi --load:/tmp/main/.agents/skills/drive-flip7/InMemoryHost.fsx my-scenario.fsx
+```
+
 When loading it fails with `FS0764: No assignment given for field ... of type
 'Mvu.Host'`, or any other error in `Memory`, `Mvu.Host` has changed shape:
 update `Memory` to match `ui/shared/Mvu.fs`, in the change that changed it.
+When its `#r` paths find no build, the framework `ui/terminal` targets has
+changed: update them to match.
 
 ## Traps
 

@@ -9,6 +9,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+    checkSteps,
     openTerminal,
     openWeb,
     runSteps,
@@ -17,7 +18,6 @@ import {
     type Player,
     type Server,
     type Shot,
-    type Step,
 } from "./players.ts";
 
 const usage = `usage: node drive.ts <terminal|web|both> <steps> [options] [-- <terminal app arguments>]
@@ -25,7 +25,8 @@ const usage = `usage: node drive.ts <terminal|web|both> <steps> [options] [-- <t
 <steps> is a JSON file of steps, or the JSON itself
 
 options:
-  --build <dir>    the terminal app's build to run (ui/terminal/bin/Debug/net11.0)
+  --build <dir>    the terminal app's build to run, rather than its Debug build in
+                   this checkout
   --url <url>      open the web app at this address rather than start its dev server
   --wwwroot <dir>  serve this published wwwroot rather than start the dev server
   --games <dir>    start with the games kept under this timelines directory
@@ -70,35 +71,48 @@ if (!["terminal", "web", "both"].includes(which) || script === undefined) {
     fail("Name the app to drive and the steps");
 }
 
-const steps: Step[] = JSON.parse(
-    script.trimStart().startsWith("[") ? script : fs.readFileSync(script, "utf8"),
-);
+// Every step is checked before anything starts
+const steps = (() => {
+    try {
+        return checkSteps(
+            JSON.parse(/^\s*[[{]/.test(script) ? script : fs.readFileSync(script, "utf8")),
+        );
+    } catch (error) {
+        return fail(`Bad steps: ${(error as Error).message}`);
+    }
+})();
+
 const apps = which === "both" ? ["terminal", "web"] : [which];
+const isDirectory = (folder: string) =>
+    fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true;
+
+if (options.games !== undefined && !isDirectory(options.games)) {
+    fail(`No timelines directory at ${options.games}`);
+}
+
+if (options.build !== undefined && !fs.existsSync(path.join(options.build, "Flip7.UI.Terminal.dll"))) {
+    fail(`No terminal app in ${options.build}`);
+}
+
+if (options.url !== undefined && options.wwwroot !== undefined) {
+    fail("Give --url or --wwwroot, not both");
+}
+
+if (options.wwwroot !== undefined && !fs.existsSync(path.join(options.wwwroot, "index.html"))) {
+    fail(`No published web app in ${options.wwwroot}`);
+}
+
+if (options.url !== undefined && !URL.canParse(options.url)) {
+    fail(`${options.url} is not an address`);
+}
+
+if (apps.includes("web") && appArguments.length > 0) {
+    fail("Only the terminal app takes arguments: the web app starts at the menu");
+}
+
 const base = path.resolve(
     options.home ?? fs.mkdtempSync(path.join(os.tmpdir(), "flip7-drive-")),
 );
-
-// What to stop if the run is interrupted, so no browser or server outlives it
-const running = new Set<() => Promise<void>>();
-
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, async () => {
-        await Promise.all([...running].map((stop) => stop().catch(() => {})));
-        process.exit(130);
-    });
-}
-
-const started = async <T extends { stop: () => Promise<void> }>(thing: T): Promise<T> => {
-    running.add(thing.stop);
-    return thing;
-};
-
-const stopped = async (thing: { stop: () => Promise<void> } | undefined) => {
-    if (thing !== undefined) {
-        running.delete(thing.stop);
-        await thing.stop();
-    }
-};
 
 // Prints a shot, and writes it under --out
 const record = (app: string) => {
@@ -121,33 +135,31 @@ const record = (app: string) => {
 };
 
 // Runs the steps on an app, in a home of its own: every shot, or the error
-// that stopped the steps
+// that stopped the steps. An interrupted run stops what it started, as
+// players.ts sees to
 const drive = async (app: string): Promise<Shot[] | Error> => {
     const home = apps.length > 1 ? path.join(base, app) : base;
-    fs.mkdirSync(home, { recursive: true });
-
-    if (options.games !== undefined) {
-        fs.cpSync(options.games, path.join(home, "timelines"), { recursive: true });
-    }
-
     let server: Server | undefined;
     let player: (Player & { log?: string[] }) | undefined;
     let failed = false;
 
     try {
+        fs.mkdirSync(home, { recursive: true });
+
+        if (options.games !== undefined) {
+            fs.cpSync(options.games, path.join(home, "timelines"), { recursive: true });
+        }
+
         if (app === "terminal") {
-            player = await started(
-                await openTerminal({ home, build: options.build, args: appArguments }),
-            );
+            player = await openTerminal({ home, build: options.build, args: appArguments });
         } else {
-            server = await started(
+            server =
                 options.url !== undefined
                     ? { url: options.url, stop: async () => {} }
                     : options.wwwroot !== undefined
                       ? await serveFolder(options.wwwroot)
-                      : await serveDev(),
-            );
-            player = await started(await openWeb({ home, url: server.url }));
+                      : await serveDev();
+            player = await openWeb({ home, url: server.url });
         }
 
         return await runSteps(player, steps, record(app));
@@ -155,17 +167,20 @@ const drive = async (app: string): Promise<Shot[] | Error> => {
         failed = true;
         return error as Error;
     } finally {
+        const exitCode = player?.exitCode();
+
+        // Stopping the web app writes its games back, so what it logged then
+        // is printed after
+        await player?.stop();
+        await server?.stop();
+
         if (player?.log !== undefined && (failed || options.log) && player.log.length > 0) {
             console.log(`--- what the web page logged\n${player.log.join("\n")}\n`);
         }
 
-        const exitCode = player?.exitCode();
         if (exitCode !== null && exitCode !== undefined) {
             console.log(`--- the ${app} app exited with ${exitCode}\n`);
         }
-
-        await stopped(player);
-        await stopped(server);
     }
 };
 

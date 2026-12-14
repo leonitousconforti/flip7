@@ -11,7 +11,8 @@
 //     open InMemoryHost
 //
 // When this stops compiling, Mvu.Host has changed shape: update Memory.Host to
-// match ui/shared/Mvu.fs, in the same change
+// match ui/shared/Mvu.fs, in the same change. When the #r paths below find no
+// build, the framework ui/terminal targets has changed: update them to match
 
 #r "../../../ui/terminal/bin/Debug/net11.0/FSharp.Control.AsyncSeq.dll"
 #r "../../../ui/terminal/bin/Debug/net11.0/Wcwidth.dll"
@@ -200,11 +201,12 @@ type Memory() =
         for character in text do
             this.Press(string character)
 
-    /// The frame drawn last once nothing has been drawn for 400 milliseconds
-    /// and no spinner shows: what a view shows once it is done with the keys
-    /// pressed so far
+    /// The frame drawn last once one has been drawn, nothing has been drawn
+    /// for 400 milliseconds and no spinner shows: what a view shows once it is
+    /// done with the keys pressed so far
     member this.Settle(?seconds: float) : string =
-        let deadline = DateTime.Now.AddSeconds(defaultArg seconds 60.0)
+        let seconds = defaultArg seconds 60.0
+        let deadline = DateTime.Now.AddSeconds seconds
         let count () = lock frames (fun () -> frames.Count)
         let mutable drawn = count ()
         let mutable since = DateTime.Now
@@ -216,10 +218,18 @@ type Memory() =
             if count () <> drawn then
                 drawn <- count ()
                 since <- DateTime.Now
-            elif (DateTime.Now - since).TotalMilliseconds >= 400 && not (spinning this.Frame) then
+            elif
+                (DateTime.Now - since).TotalMilliseconds >= 400
+                && drawn > 0
+                && not (spinning this.Frame)
+            then
                 settled <- Some this.Frame
-            elif DateTime.Now > deadline then
-                failwith $"Still drawing after {defaultArg seconds 60.0} s. The frame:\n{plain this.Frame}"
+
+            if settled.IsNone && DateTime.Now > deadline then
+                if drawn = 0 then
+                    failwith $"Nothing drawn within {seconds} s"
+                else
+                    failwith $"Still drawing after {seconds} s. The frame:\n{plain this.Frame}"
 
         settled.Value
 

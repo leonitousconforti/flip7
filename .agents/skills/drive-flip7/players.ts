@@ -9,6 +9,9 @@
 // and its downloads saved under Downloads. The terminal app runs in its home
 // with HOME set to it. The web app's IndexedDB is filled from timelines before
 // the page opens, and written back there when the player stops.
+//
+// Whatever is started here is stopped when the script is interrupted too, so
+// no app, Chrome or server outlives the script that started it.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -65,6 +68,43 @@ type Shot = {
 const sleep = (milliseconds: number): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+// False once some milliseconds have passed, without keeping the script running
+// meanwhile: to race against what does
+const elapsed = (milliseconds: number): Promise<false> =>
+    new Promise((resolve) => setTimeout(() => resolve(false), milliseconds).unref());
+
+// How to stop each thing started and not yet stopped
+const running = new Set<() => Promise<void>>();
+
+// Keeps how to stop something just started until it has stopped, as a stop
+// that stops it once, however often it is called
+const track = (act: () => Promise<void>): (() => Promise<void>) => {
+    let stopping: Promise<void> | undefined;
+    const stop = (): Promise<void> =>
+        (stopping ??= act().finally(() => running.delete(stop)));
+
+    running.add(stop);
+    return stop;
+};
+
+// An interrupted script stops what it started, then ends as the signal would
+// have ended it. Interrupted again meanwhile, it ends at once
+let interrupted = false;
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, async () => {
+        const code = 128 + os.constants.signals[signal];
+
+        if (interrupted) {
+            process.exit(code);
+        }
+
+        interrupted = true;
+        await Promise.allSettled([...running].map((stop) => stop()));
+        process.exit(code);
+    });
+}
+
 // Text from a file of the app's own, where a pattern finds it, so that what
 // the players rely on can't drift from the app unnoticed
 const sourced = (file: string, pattern: RegExp): string => {
@@ -86,10 +126,39 @@ const spinner = new RegExp(
     `[${sourced("ui/components/Spinner.fs", /frames = \[\|(.*)\|\]/).replace(/[";\s]/g, "")}]`,
 );
 
-// The version of IndexedDB's flip7 database that ui/web/storage.ts opens
-const databaseVersion = Number(
-    sourced("ui/web/storage.ts", /indexedDB\.open\("flip7", (\d+)\)/),
+// The terminal app's Debug build in this checkout, for the framework its
+// project targets
+const debugBuild = path.join(
+    repository,
+    "ui/terminal/bin/Debug",
+    sourced(
+        "ui/terminal/Flip7.UI.Terminal.fsproj",
+        /<TargetFramework>(.+)<\/TargetFramework>/,
+    ),
 );
+
+// Where a program is on the PATH. Outside the dev shell, dotnet isn't
+const onPath = (program: string): string => {
+    const found = (process.env.PATH ?? "")
+        .split(path.delimiter)
+        .map((folder) => path.join(folder, program))
+        .find((file) => {
+            try {
+                fs.accessSync(file, fs.constants.X_OK);
+                return fs.statSync(file).isFile();
+            } catch {
+                return false;
+            }
+        });
+
+    if (found === undefined) {
+        throw new Error(
+            `No ${program} on the PATH: run this in the dev shell, with nix develop -c`,
+        );
+    }
+
+    return found;
+};
 
 // A frame, or what a terminal shows, as plain text: no styles, cursor moves or
 // other escape sequences, at most the 24 rows a screen has, and no trailing
@@ -157,6 +226,60 @@ const sequenceOf = (key: string): string => {
     return sequence;
 };
 
+// The fields of each kind of step, its own first, and the type of each
+const stepFields: { readonly [kind: string]: { readonly [field: string]: string } } = {
+    until: { until: "string", seconds: "number" },
+    press: { press: "string", times: "number" },
+    type: { type: "string" },
+    wait: { wait: "number" },
+    shot: { shot: "string", seconds: "number" },
+};
+
+// Steps, once each is known to be one, so that a mistake in a script fails it
+// before anything starts rather than once a run gets there
+const checkSteps = (steps: unknown): Step[] => {
+    if (!Array.isArray(steps)) {
+        throw new Error("The steps are not a list");
+    }
+
+    for (const [index, step] of steps.entries()) {
+        const wrong = (problem: string) =>
+            new Error(`Step ${index + 1} ${JSON.stringify(step)}: ${problem}`);
+
+        if (typeof step !== "object" || step === null || Array.isArray(step)) {
+            throw wrong("a step is an object");
+        }
+
+        const kinds = Object.keys(step).filter((field) => Object.hasOwn(stepFields, field));
+
+        if (kinds.length !== 1) {
+            throw wrong("a step is one of until, press, type, wait or shot");
+        }
+
+        const fields = stepFields[kinds[0]];
+
+        for (const [field, value] of Object.entries(step)) {
+            if (!Object.hasOwn(fields, field)) {
+                throw wrong(`${kinds[0]} takes no ${field}`);
+            }
+
+            if (typeof value !== fields[field]) {
+                throw wrong(`${field} is a ${fields[field]}`);
+            }
+        }
+
+        if (typeof step.press === "string") {
+            try {
+                sequenceOf(step.press);
+            } catch (error) {
+                throw wrong((error as Error).message);
+            }
+        }
+    }
+
+    return steps;
+};
+
 // The terminal app clears the screen once it starts and draws every frame from
 // the top left corner, so what it wrote since it last went there is what the
 // screen shows
@@ -180,9 +303,8 @@ const openTerminal = async (options: {
     build?: string;
     args?: string[];
 }): Promise<Player> => {
-    const build =
-        options.build ?? path.join(repository, "ui/terminal/bin/Debug/net11.0");
-    const app = path.join(build, "Flip7.UI.Terminal.dll");
+    const home = path.resolve(options.home);
+    const app = path.join(path.resolve(options.build ?? debugBuild), "Flip7.UI.Terminal.dll");
 
     if (!fs.existsSync(app)) {
         throw new Error(
@@ -190,7 +312,8 @@ const openTerminal = async (options: {
         );
     }
 
-    fs.mkdirSync(path.join(options.home, "Downloads"), { recursive: true });
+    const dotnet = onPath("dotnet");
+    fs.mkdirSync(path.join(home, "Downloads"), { recursive: true });
 
     // Isolated, so nothing beside the relay or in the environment changes
     // what Python imports. macOS's python3 is a stub that asks the developer
@@ -200,10 +323,10 @@ const openTerminal = async (options: {
     const { DEVELOPER_DIR, ...environment } = process.env;
     const child = spawn(
         process.env.PYTHON ?? "python3",
-        ["-I", relay, "dotnet", app, ...(options.args ?? [])],
+        ["-I", relay, dotnet, app, ...(options.args ?? [])],
         {
-            cwd: options.home,
-            env: { ...environment, HOME: options.home },
+            cwd: home,
+            env: { ...environment, HOME: home },
             stdio: ["pipe", "pipe", "inherit"],
         },
     );
@@ -220,34 +343,30 @@ const openTerminal = async (options: {
         drawn++;
     });
 
-    const exited = new Promise<void>((resolve) => {
+    const exited = new Promise<true>((resolve) => {
         child.on("exit", (code) => {
             exitCode = code ?? -1;
-            resolve();
+            resolve(true);
         });
         child.on("error", (error) => {
             output = `${error.message}: set PYTHON to a python3`;
             exitCode = -1;
-            resolve();
+            resolve(true);
         });
     });
 
-    const stop = async (): Promise<void> => {
+    const stop = track(async () => {
         child.stdin.end();
-        const ended = await Promise.race([
-            exited.then(() => true),
-            sleep(5000).then(() => false),
-        ]);
 
-        if (!ended) {
+        if (!(await Promise.race([exited, elapsed(5000)]))) {
             child.kill("SIGKILL");
             await exited;
         }
-    };
+    });
 
     return {
         label: "terminal",
-        home: options.home,
+        home,
         screen: async () => plain(output),
         drawn: async () => drawn,
         press: async (key) => {
@@ -266,44 +385,64 @@ const chromeApp = (): string => {
 };
 
 // A connection to Chrome's DevTools: calls by method, made to the browser or
-// in a session of one of its targets, and the events it sends
+// in a session of one of its targets, and the events it sends. A call fails
+// rather than waits once Chrome has closed the connection, or after 30
+// seconds unanswered
 const connect = async (url: string) => {
     const socket = new WebSocket(url);
     await new Promise((resolve, reject) => {
         socket.onopen = resolve;
-        socket.onerror = reject;
+        socket.onerror = () => reject(new Error(`Chrome refused a connection at ${url}`));
     });
 
-    type Reply = { resolve: (result: any) => void; reject: (error: Error) => void };
+    type Reply = {
+        resolve: (result: any) => void;
+        reject: (error: Error) => void;
+        timer: ReturnType<typeof setTimeout>;
+    };
     const pending = new Map<number, Reply>();
     const listeners: ((event: any) => void)[] = [];
     let next = 0;
 
+    // The reply a call awaits, once it is answered or given up on
+    const answered = (id: number): Reply | undefined => {
+        const reply = pending.get(id);
+        pending.delete(id);
+        clearTimeout(reply?.timer);
+        return reply;
+    };
+
     socket.onmessage = (message) => {
         const data = JSON.parse(String(message.data));
-        const reply = pending.get(data.id);
 
-        if (reply !== undefined) {
-            pending.delete(data.id);
-            if (data.error) reply.reject(new Error(data.error.message));
-            else reply.resolve(data.result);
+        if (data.id !== undefined) {
+            const reply = answered(data.id);
+            if (data.error) reply?.reject(new Error(data.error.message));
+            else reply?.resolve(data.result);
         } else if (data.method !== undefined) {
             for (const listener of listeners) listener(data);
         }
     };
 
-    // A call Chrome can no longer answer fails rather than waits
     socket.onclose = () => {
-        for (const reply of pending.values()) {
-            reply.reject(new Error("Chrome closed its connection"));
+        for (const id of [...pending.keys()]) {
+            answered(id)?.reject(new Error("Chrome closed its connection"));
         }
-        pending.clear();
     };
 
     const call = (method: string, params = {}, sessionId?: string): Promise<any> =>
         new Promise((resolve, reject) => {
+            if (socket.readyState !== WebSocket.OPEN) {
+                reject(new Error("Chrome closed its connection"));
+                return;
+            }
+
             const id = ++next;
-            pending.set(id, { resolve, reject });
+            const timer = setTimeout(
+                () => answered(id)?.reject(new Error(`Chrome did not answer ${method} within 30 s`)),
+                30_000,
+            );
+            pending.set(id, { resolve, reject, timer });
             socket.send(JSON.stringify({ id, method, params, sessionId }));
         });
 
@@ -359,16 +498,50 @@ const filesUnder = (timelines: string): [string, number, string, string][] => {
     );
 };
 
+// The version of IndexedDB's flip7 database that the web app served at an
+// address opens, as its storage.js says (see ui/web/storage.ts): the app drops
+// the games in a store of an older version, and fails to open a newer one
+const databaseVersionAt = async (url: string): Promise<number> => {
+    const script = new URL("storage.js", url).href;
+    let text: string;
+
+    try {
+        const response = await fetch(script, { signal: AbortSignal.timeout(30_000) });
+        text = response.ok ? await response.text() : "";
+    } catch (error) {
+        throw new Error(`No ${script}, to fill the page's store from: ${(error as Error).message}`);
+    }
+
+    const found = text.match(/indexedDB\.open\("flip7", (\d+)\)/);
+
+    if (found === null) {
+        throw new Error(
+            `${script} opens no flip7 database at a version: update players.ts to match ui/web/storage.ts`,
+        );
+    }
+
+    return Number(found[1]);
+};
+
 // Opens the web app at an address in a headless Chrome of its own, with a
 // fresh profile, its downloads saved under Downloads in a home and its
 // IndexedDB filled with the games kept under timelines there. Stopping it
-// writes the games the page keeps back under timelines. The log holds what
-// the page and its workers, where .NET writes, logged and threw
+// writes the games the page keeps back under timelines. The page's file dialog
+// takes the newest file under Downloads it accepts, as the terminal app lists
+// the files there newest first. The log holds what the page and its workers,
+// where .NET writes, logged and threw, and what Chrome said of them
 const openWeb = async (options: {
     home: string;
     url: string;
 }): Promise<Player & { log: string[] }> => {
+    const home = path.resolve(options.home);
+    const timelines = path.join(home, "timelines");
+    const downloads = path.join(home, "Downloads");
+    const log: string[] = [];
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "flip7-chrome-"));
+
+    // In a process group of its own, so that an interrupt reaches only this
+    // script, which writes the games back before it stops Chrome
     const chrome = spawn(
         chromeApp(),
         [
@@ -380,209 +553,287 @@ const openWeb = async (options: {
             "--window-size=1200,900",
             "about:blank",
         ],
-        { stdio: "ignore" },
+        { stdio: "ignore", detached: true },
     );
 
     let chromeExited = false;
     chrome.on("exit", () => (chromeExited = true));
     chrome.on("error", () => (chromeExited = true));
 
-    // Chrome writes the port it listens on, and its own address, once it does
-    const portFile = path.join(profile, "DevToolsActivePort");
-    const deadline = Date.now() + 30_000;
+    // Set once there is something to close, or games to write back
+    let connected: { close: () => void } | undefined;
+    let keep: (() => Promise<void>) | undefined;
 
-    while (!fs.existsSync(portFile) || !fs.readFileSync(portFile, "utf8").includes("\n")) {
-        if (chromeExited || Date.now() > deadline) {
-            throw new Error(`Chrome did not start from ${chromeApp()}: set CHROME to it`);
-        }
-        await sleep(100);
-    }
-
-    const [port, address] = fs.readFileSync(portFile, "utf8").split("\n");
-    const browser = await connect(`ws://127.0.0.1:${port}${address}`);
-    const { targetId } = await browser.call("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await browser.call("Target.attachToTarget", {
-        targetId,
-        flatten: true,
-    });
-
-    const page = (method: string, params = {}) => browser.call(method, params, sessionId);
-    const log: string[] = [];
-
-    // What the page and its workers log and throw, and the workers as they start
-    browser.on((event) => {
-        if (event.method === "Runtime.consoleAPICalled") {
-            const args = event.params.args.map((arg: any) => arg.value ?? arg.description);
-            log.push(`console.${event.params.type} ${args.join(" ")}`);
-        } else if (event.method === "Runtime.exceptionThrown") {
-            const details = event.params.exceptionDetails;
-            log.push(`thrown ${details.exception?.description ?? details.text}`);
-        } else if (event.method === "Target.attachedToTarget") {
-            browser.call("Runtime.enable", {}, event.params.sessionId).catch(() => {});
-        }
-
-        log.splice(0, log.length - 500);
-    });
-
-    const downloads = path.join(options.home, "Downloads");
-    fs.mkdirSync(downloads, { recursive: true });
-    await browser.call("Browser.setDownloadBehavior", {
-        behavior: "allow",
-        downloadPath: downloads,
-    });
-
-    await page("Runtime.enable");
-    await page("Page.enable");
-    await page("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await page("Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: false,
-        flatten: true,
-    });
-    await page("Page.addScriptToEvaluateOnNewDocument", { source: capture });
-
-    // Evaluates an expression in the page, awaiting the promise it makes
-    const evaluate = async (expression: string): Promise<any> => {
-        const reply = await Promise.race([
-            page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }),
-            sleep(15_000).then(() => undefined),
-        ]);
-
-        if (reply === undefined) throw new Error("The page is not answering");
-        if (reply.exceptionDetails) {
-            throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
-        }
-
-        return reply.result.value;
-    };
-
-    // Opens a page of the app and waits until its document has loaded
-    const open = async (url: string): Promise<void> => {
-        await page("Page.navigate", { url });
-        for (let tries = 0; tries < 300; tries++) {
-            if ((await evaluate("document.readyState")) === "complete") return;
-            await sleep(100);
-        }
-    };
-
-    // The store is the address's own, so it is filled from a file the server
-    // serves as is: for any address it doesn't know, the dev server serves the
-    // app itself, which would open the store first
-    const timelines = path.join(options.home, "timelines");
-    const files = filesUnder(timelines);
-
-    if (files.length > 0) {
-        await open(new URL("lib/xterm/css/xterm.css", options.url).href);
-        await evaluate(`new Promise((resolve, reject) => {
-            const request = indexedDB.open("flip7", ${databaseVersion});
-            request.onupgradeneeded = () => request.result.createObjectStore("instants");
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-                const transaction = request.result.transaction("instants", "readwrite");
-                for (const [game, index, file, text] of ${JSON.stringify(files)}) {
-                    transaction.objectStore("instants").put(text, [game, index, file]);
-                }
-                transaction.oncomplete = () => { request.result.close(); resolve(); };
-                transaction.onerror = () => reject(transaction.error);
-            };
-        })`);
-    }
-
-    await page("Page.navigate", { url: options.url });
-
-    // Writes every game the page keeps under timelines, in place of what was
-    // there
-    const keep = async (): Promise<void> => {
-        const kept: [string, number, string, string][] = JSON.parse(
-            await evaluate(`new Promise((resolve, reject) => {
-                const request = indexedDB.open("flip7");
-                request.onerror = () => reject(request.error);
-                request.onsuccess = () => {
-                    const files = [];
-                    const database = request.result;
-                    if (!database.objectStoreNames.contains("instants")) return resolve("[]");
-                    const cursor = database.transaction("instants").objectStore("instants").openCursor();
-                    cursor.onerror = () => reject(cursor.error);
-                    cursor.onsuccess = () => {
-                        if (cursor.result === null) {
-                            database.close();
-                            return resolve(JSON.stringify(files));
-                        }
-                        files.push([...cursor.result.key, cursor.result.value]);
-                        cursor.result.continue();
-                    };
-                };
-            })`),
-        );
-
-        fs.rmSync(timelines, { recursive: true, force: true });
-        fs.mkdirSync(timelines, { recursive: true });
-
-        for (const [game, index, file, text] of kept) {
-            const folder = path.join(timelines, game, String(index));
-            fs.mkdirSync(folder, { recursive: true });
-            fs.writeFileSync(path.join(folder, file), text);
-        }
-    };
-
-    const stop = async (): Promise<void> => {
+    const stop = track(async () => {
         try {
-            await keep();
+            await keep?.();
         } catch (error) {
-            log.push(`games not written back: ${(error as Error).message}`);
+            console.error(
+                `The games the page kept were not written back under ${timelines}: ${(error as Error).message}`,
+            );
         }
 
-        browser.close();
-        chrome.kill();
-        await sleep(200);
-        fs.rmSync(profile, { recursive: true, force: true });
-    };
-
-    return {
-        label: "web",
-        home: options.home,
-        screen: async () => plain((await evaluate("globalThis.__frame")) ?? ""),
-        drawn: async () => (await evaluate("globalThis.__drawn")) ?? 0,
-        press: async (key) => {
-            // As the page's keydown events name it, once it is known to be a key
-            const name = sequenceOf(key) === " " ? " " : key;
-            const event = {
-                key: name,
-                windowsVirtualKeyCode: codes[key] ?? key.toUpperCase().charCodeAt(0),
-            };
-            await page("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
-            await page("Input.dispatchKeyEvent", { type: "keyUp", ...event });
-        },
-        exitCode: () => null,
-        stop,
-        log,
-    };
-};
-
-// A port no one listens on
-const freePort = (): Promise<number> =>
-    new Promise((resolve) => {
-        const server = net.createServer();
-        server.listen(0, "127.0.0.1", () => {
-            const { port } = server.address() as net.AddressInfo;
-            server.close(() => resolve(port));
-        });
+        connected?.close();
+        await stopGroup(chrome);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     });
-
-// Stops a process and whatever it started, as the group it leads
-const stopGroup = async (child: ChildProcess): Promise<void> => {
-    const exited = new Promise((resolve) => child.on("exit", resolve));
 
     try {
-        process.kill(-child.pid!, "SIGTERM");
-    } catch {
-        return;
-    }
+        // Chrome writes the port it listens on, and its own address, once it
+        // does
+        const portFile = path.join(profile, "DevToolsActivePort");
+        const deadline = Date.now() + 30_000;
 
-    if ((await Promise.race([exited.then(() => true), sleep(5000)])) !== true) {
+        while (!fs.existsSync(portFile) || !fs.readFileSync(portFile, "utf8").includes("\n")) {
+            if (chromeExited || Date.now() > deadline) {
+                throw new Error(`Chrome did not start from ${chromeApp()}: set CHROME to it`);
+            }
+            await sleep(100);
+        }
+
+        const [port, address] = fs.readFileSync(portFile, "utf8").split("\n");
+        const browser = await connect(`ws://127.0.0.1:${port}${address}`);
+        connected = browser;
+
+        const { targetId } = await browser.call("Target.createTarget", { url: "about:blank" });
+        const { sessionId } = await browser.call("Target.attachToTarget", {
+            targetId,
+            flatten: true,
+        });
+
+        const page = (method: string, params = {}) => browser.call(method, params, sessionId);
+
+        // Answers the page's file dialog with the newest file under Downloads
+        // that it accepts, or closes it with none chosen when none is there
+        const choose = async (backendNodeId: number): Promise<void> => {
+            const { node } = await page("DOM.describeNode", { backendNodeId });
+            const attributes: string[] = node.attributes ?? [];
+            const accept = attributes.find((_, at) => at % 2 === 1 && attributes[at - 1] === "accept");
+            const extensions = (accept ?? "").split(",").map((extension) => extension.trim().toLowerCase());
+            const [newest] = fs
+                .readdirSync(downloads)
+                .map((name) => path.join(downloads, name))
+                .filter((file) => extensions.some((extension) => file.toLowerCase().endsWith(extension)))
+                .filter((file) => fs.statSync(file).isFile())
+                .sort((one, other) => fs.statSync(other).mtimeMs - fs.statSync(one).mtimeMs);
+
+            if (newest !== undefined) {
+                await page("DOM.setFileInputFiles", { files: [newest], backendNodeId });
+            } else {
+                const { object } = await page("DOM.resolveNode", { backendNodeId });
+                await page("Runtime.callFunctionOn", {
+                    objectId: object.objectId,
+                    functionDeclaration: "function () { this.dispatchEvent(new Event('cancel')); }",
+                });
+            }
+        };
+
+        // What the page and its workers log and throw, what Chrome says of
+        // them, such as a file it could not load, the workers as they start,
+        // and the file dialogs the page opens
+        browser.on((event) => {
+            const params = event.params;
+
+            if (event.method === "Runtime.consoleAPICalled") {
+                const args = params.args.map((arg: any) => arg.value ?? arg.description);
+                log.push(`console.${params.type} ${args.join(" ")}`);
+            } else if (event.method === "Runtime.exceptionThrown") {
+                const details = params.exceptionDetails;
+                log.push(`thrown ${details.exception?.description ?? details.text}`);
+            } else if (event.method === "Log.entryAdded") {
+                const { source, level, text, url } = params.entry;
+                log.push(`${source} ${level} ${text}${url ? ` (${url})` : ""}`);
+            } else if (event.method === "Target.attachedToTarget") {
+                for (const domain of ["Runtime", "Log"]) {
+                    browser.call(`${domain}.enable`, {}, params.sessionId).catch(() => {});
+                }
+            } else if (event.method === "Page.fileChooserOpened" && event.sessionId === sessionId) {
+                choose(params.backendNodeId).catch((error) =>
+                    log.push(`file dialog left open: ${error.message}`),
+                );
+            }
+
+            log.splice(0, log.length - 500);
+        });
+
+        fs.mkdirSync(downloads, { recursive: true });
+        await browser.call("Browser.setDownloadBehavior", {
+            behavior: "allow",
+            downloadPath: downloads,
+        });
+
+        await page("Runtime.enable");
+        await page("Log.enable");
+        await page("Page.enable");
+        await page("Page.setInterceptFileChooserDialog", { enabled: true });
+        await page("Emulation.setFocusEmulationEnabled", { enabled: true });
+        await page("Target.setAutoAttach", {
+            autoAttach: true,
+            waitForDebuggerOnStart: false,
+            flatten: true,
+        });
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: capture });
+
+        // Evaluates an expression in the page, awaiting the promise it makes
+        const evaluate = async (expression: string): Promise<any> => {
+            const reply = await page("Runtime.evaluate", {
+                expression,
+                returnByValue: true,
+                awaitPromise: true,
+            });
+
+            if (reply.exceptionDetails) {
+                throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+            }
+
+            return reply.result.value;
+        };
+
+        // Navigates the page to an address, failing when Chrome can't
+        const navigate = async (url: string): Promise<void> => {
+            const { errorText } = await page("Page.navigate", { url });
+
+            if (errorText) {
+                throw new Error(`Chrome could not open ${url}: ${errorText}`);
+            }
+        };
+
+        // Opens a page of the app and waits until its own document, not the
+        // one before it, has loaded
+        const open = async (url: string): Promise<void> => {
+            await navigate(url);
+            const loaded = `location.href === ${JSON.stringify(url)} && document.readyState === "complete"`;
+
+            for (let tries = 0; tries < 300; tries++) {
+                if (await evaluate(loaded).catch(() => false)) return;
+                await sleep(100);
+            }
+
+            throw new Error(`${url} did not load within 30 s`);
+        };
+
+        // The store is the address's own, so it is filled from a file the
+        // server serves as is: for any address it doesn't know, the dev server
+        // serves the app itself, which would open the store first
+        const files = filesUnder(timelines);
+
+        if (files.length > 0) {
+            const version = await databaseVersionAt(options.url);
+            await open(new URL("lib/xterm/css/xterm.css", options.url).href);
+            await evaluate(`new Promise((resolve, reject) => {
+                const request = indexedDB.open("flip7", ${version});
+                request.onupgradeneeded = () => request.result.createObjectStore("instants");
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                    const transaction = request.result.transaction("instants", "readwrite");
+                    for (const [game, index, file, text] of ${JSON.stringify(files)}) {
+                        transaction.objectStore("instants").put(text, [game, index, file]);
+                    }
+                    transaction.oncomplete = () => { request.result.close(); resolve(); };
+                    transaction.onerror = () => reject(transaction.error);
+                };
+            })`);
+        }
+
+        await navigate(options.url);
+
+        // Writes every game the page keeps under timelines, in place of what
+        // was there
+        keep = async () => {
+            const kept: [string, number, string, string][] = JSON.parse(
+                await evaluate(`new Promise((resolve, reject) => {
+                    const request = indexedDB.open("flip7");
+                    request.onerror = () => reject(request.error);
+                    request.onsuccess = () => {
+                        const files = [];
+                        const database = request.result;
+                        if (!database.objectStoreNames.contains("instants")) return resolve("[]");
+                        const cursor = database.transaction("instants").objectStore("instants").openCursor();
+                        cursor.onerror = () => reject(cursor.error);
+                        cursor.onsuccess = () => {
+                            if (cursor.result === null) {
+                                database.close();
+                                return resolve(JSON.stringify(files));
+                            }
+                            files.push([...cursor.result.key, cursor.result.value]);
+                            cursor.result.continue();
+                        };
+                    };
+                })`),
+            );
+
+            fs.rmSync(timelines, { recursive: true, force: true });
+            fs.mkdirSync(timelines, { recursive: true });
+
+            for (const [game, index, file, text] of kept) {
+                const folder = path.join(timelines, game, String(index));
+                fs.mkdirSync(folder, { recursive: true });
+                fs.writeFileSync(path.join(folder, file), text);
+            }
+        };
+
+        return {
+            label: "web",
+            home,
+            screen: async () => plain((await evaluate("globalThis.__frame")) ?? ""),
+            drawn: async () => (await evaluate("globalThis.__drawn")) ?? 0,
+            press: async (key) => {
+                // As the page's keydown events name it, once it is known to be
+                // a key
+                const name = sequenceOf(key) === " " ? " " : key;
+                const event = {
+                    key: name,
+                    windowsVirtualKeyCode: codes[key] ?? key.toUpperCase().charCodeAt(0),
+                };
+                await page("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
+                await page("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+            },
+            exitCode: () => null,
+            stop,
+            log,
+        };
+    } catch (error) {
+        await stop();
+        throw error;
+    }
+};
+
+// A port no one listens on, and never 5280, where the user's own dev server
+// listens while it runs
+const freePort = async (): Promise<number> => {
+    while (true) {
+        const port = await new Promise<number>((resolve, reject) => {
+            const server = net.createServer();
+            server.once("error", reject);
+            server.listen(0, "127.0.0.1", () => {
+                const { port } = server.address() as net.AddressInfo;
+                server.close(() => resolve(port));
+            });
+        });
+
+        if (port !== 5280) return port;
+    }
+};
+
+// Stops a process and whatever it started, as the group it leads: asks them to
+// end, and makes them after 5 seconds
+const stopGroup = async (child: ChildProcess): Promise<void> => {
+    const exited =
+        child.exitCode !== null || child.signalCode !== null
+            ? Promise.resolve(true)
+            : new Promise<true>((resolve) => child.once("exit", () => resolve(true)));
+
+    const signal = (name: NodeJS.Signals): boolean => {
         try {
-            process.kill(-child.pid!, "SIGKILL");
-        } catch {}
+            process.kill(-child.pid!, name);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    if (child.pid !== undefined && signal("SIGTERM") && !(await Promise.race([exited, elapsed(5000)]))) {
+        signal("SIGKILL");
     }
 };
 
@@ -590,10 +841,11 @@ const stopGroup = async (child: ChildProcess): Promise<void> => {
 // app first if it needs it, and waits until it serves the page. dotnet must be
 // on the PATH; the TypeScript build runs this Node
 const serveDev = async (): Promise<Server> => {
+    const dotnet = onPath("dotnet");
     const port = await freePort();
     const url = `http://127.0.0.1:${port}/`;
     const server = spawn(
-        "dotnet",
+        dotnet,
         ["run", "--project", path.join(repository, "ui/web"), "--no-launch-profile"],
         {
             env: {
@@ -606,21 +858,28 @@ const serveDev = async (): Promise<Server> => {
         },
     );
 
+    const stop = track(() => stopGroup(server));
     let said = "";
     let exited = false;
     server.stdout.on("data", (chunk) => (said = (said + chunk).slice(-4000)));
     server.stderr.on("data", (chunk) => (said = (said + chunk).slice(-4000)));
     server.on("exit", () => (exited = true));
+    server.on("error", (error) => {
+        said += error.message;
+        exited = true;
+    });
 
     const deadline = Date.now() + 300_000;
 
     while (true) {
         try {
-            if ((await fetch(url)).ok) return { url, stop: () => stopGroup(server) };
+            if ((await fetch(url, { signal: AbortSignal.timeout(5000) })).ok) {
+                return { url, stop };
+            }
         } catch {}
 
         if (exited || Date.now() > deadline) {
-            await stopGroup(server);
+            await stop();
             throw new Error(`The dev server did not serve ${url}:\n${said}`);
         }
 
@@ -663,13 +922,26 @@ const serveFolder = async (root: string): Promise<Server> => {
         fs.createReadStream(file).pipe(response);
     });
 
-    const port = await freePort();
-    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+    const stop = track(
+        () =>
+            new Promise<void>((resolve) => {
+                server.close(() => resolve());
+                server.closeAllConnections();
+            }),
+    );
 
-    return {
-        url: `http://127.0.0.1:${port}/`,
-        stop: () => new Promise((resolve) => server.close(() => resolve())),
-    };
+    try {
+        const port = await freePort();
+        await new Promise<void>((resolve, reject) => {
+            server.once("error", reject);
+            server.listen(port, "127.0.0.1", resolve);
+        });
+
+        return { url: `http://127.0.0.1:${port}/`, stop };
+    } catch (error) {
+        await stop();
+        throw error;
+    }
 };
 
 // The screen once it shows some text
@@ -693,8 +965,9 @@ const until = async (player: Player, text: string, seconds = 60): Promise<string
     }
 };
 
-// The screen once nothing has been drawn for 400 milliseconds and no spinner
-// shows: what the app shows once it is done with the keys pressed so far
+// The screen once something shows, nothing has been drawn for 400 milliseconds
+// and no spinner shows: what the app shows once it is done with the keys
+// pressed so far. Once the app has exited, what it showed last
 const settle = async (player: Player, seconds = 60): Promise<string> => {
     const deadline = Date.now() + seconds * 1000;
     let drawn = await player.drawn();
@@ -708,13 +981,17 @@ const settle = async (player: Player, seconds = 60): Promise<string> => {
             drawn = now;
             since = Date.now();
         } else if (Date.now() - since >= 400) {
+            const exited = player.exitCode() !== null;
             const screen = await player.screen();
-            if (!spinner.test(screen)) return screen;
+            if (exited || (screen !== "" && !spinner.test(screen))) return screen;
         }
 
         if (Date.now() > deadline) {
+            const screen = await player.screen();
             throw new Error(
-                `Still drawing after ${seconds} s. The screen:\n${await player.screen()}`,
+                screen === ""
+                    ? `Nothing shown within ${seconds} s`
+                    : `Still drawing after ${seconds} s. The screen:\n${screen}`,
             );
         }
     }
@@ -734,7 +1011,7 @@ const runSteps = async (
         await sleep(50);
     };
 
-    for (const [index, step] of steps.entries()) {
+    for (const [index, step] of checkSteps(steps).entries()) {
         try {
             if ("until" in step) {
                 await until(player, step.until, step.seconds);
@@ -746,12 +1023,10 @@ const runSteps = async (
                 for (const character of step.type) await press(character);
             } else if ("wait" in step) {
                 await sleep(step.wait);
-            } else if ("shot" in step) {
+            } else {
                 const shot = { label: step.shot, screen: await settle(player, step.seconds) };
                 shots.push(shot);
                 recorded(shot);
-            } else {
-                throw new Error("Steps are until, press, type, wait or shot");
             }
         } catch (error) {
             throw new Error(
@@ -768,6 +1043,7 @@ export {
     type Server,
     type Shot,
     type Step,
+    checkSteps,
     keys,
     openTerminal,
     openWeb,
