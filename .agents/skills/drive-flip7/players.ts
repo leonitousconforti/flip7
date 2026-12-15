@@ -32,8 +32,6 @@ type Player = {
     home: string;
     // The frame drawn last, as plain text
     screen: () => Promise<string>;
-    // A count that grows with every frame drawn
-    drawn: () => Promise<number>;
     // Presses a key: one of keys, or a character
     press: (key: string) => Promise<void>;
     // The app's exit code once it has exited, or null while it runs. The web
@@ -332,7 +330,6 @@ const openTerminal = async (options: {
     );
 
     let output = "";
-    let drawn = 0;
     let exitCode: number | null = null;
 
     // Keys pressed once the app has exited go nowhere
@@ -340,7 +337,6 @@ const openTerminal = async (options: {
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
         output = sinceHome(output + chunk);
-        drawn++;
     });
 
     const exited = new Promise<true>((resolve) => {
@@ -368,7 +364,6 @@ const openTerminal = async (options: {
         label: "terminal",
         home,
         screen: async () => plain(output),
-        drawn: async () => drawn,
         press: async (key) => {
             child.stdin.write(sequenceOf(key));
         },
@@ -455,16 +450,14 @@ const connect = async (url: string) => {
 
 // Kept in the page before its own scripts run: main.ts hands .NET its show
 // function on globalThis.flip7, so the setter wraps it to keep the frame drawn
-// last and count them. The canvas holds no text to read back
+// last. The canvas holds no text to read back
 const capture = `
     Object.defineProperty(globalThis, "flip7", {
         configurable: true,
         set(page) {
             const show = page.show;
-            globalThis.__drawn = 0;
             page.show = (frame) => {
                 globalThis.__frame = frame;
-                globalThis.__drawn++;
                 show(frame);
             };
             Object.defineProperty(globalThis, "flip7", {
@@ -496,31 +489,6 @@ const filesUnder = (timelines: string): [string, number, string, string][] => {
                 ]),
         ),
     );
-};
-
-// The version of IndexedDB's flip7 database that the web app served at an
-// address opens, as its storage.js says (see ui/web/storage.ts): the app drops
-// the games in a store of an older version, and fails to open a newer one
-const databaseVersionAt = async (url: string): Promise<number> => {
-    const script = new URL("storage.js", url).href;
-    let text: string;
-
-    try {
-        const response = await fetch(script, { signal: AbortSignal.timeout(30_000) });
-        text = response.ok ? await response.text() : "";
-    } catch (error) {
-        throw new Error(`No ${script}, to fill the page's store from: ${(error as Error).message}`);
-    }
-
-    const found = text.match(/indexedDB\.open\("flip7", (\d+)\)/);
-
-    if (found === null) {
-        throw new Error(
-            `${script} opens no flip7 database at a version: update players.ts to match ui/web/storage.ts`,
-        );
-    }
-
-    return Number(found[1]);
 };
 
 // Opens the web app at an address in a headless Chrome of its own, with a
@@ -712,27 +680,17 @@ const openWeb = async (options: {
             throw new Error(`${url} did not load within 30 s`);
         };
 
-        // The store is the address's own, so it is filled from a file the
-        // server serves as is: for any address it doesn't know, the dev server
-        // serves the app itself, which would open the store first
+        // The games are written through the app's own storage.js, so they are
+        // kept as the app keeps them, from a file the server serves as is: the
+        // store is the address's own, and for any address it doesn't know, the
+        // dev server serves the app itself, which would open the store first
         const files = filesUnder(timelines);
 
         if (files.length > 0) {
-            const version = await databaseVersionAt(options.url);
             await open(new URL("lib/xterm/css/xterm.css", options.url).href);
-            await evaluate(`new Promise((resolve, reject) => {
-                const request = indexedDB.open("flip7", ${version});
-                request.onupgradeneeded = () => request.result.createObjectStore("instants");
-                request.onerror = () => reject(request.error);
-                request.onsuccess = () => {
-                    const transaction = request.result.transaction("instants", "readwrite");
-                    for (const [game, index, file, text] of ${JSON.stringify(files)}) {
-                        transaction.objectStore("instants").put(text, [game, index, file]);
-                    }
-                    transaction.oncomplete = () => { request.result.close(); resolve(); };
-                    transaction.onerror = () => reject(transaction.error);
-                };
-            })`);
+            const storage = JSON.stringify(new URL("storage.js", options.url).href);
+            await evaluate(`import(${storage}).then((storage) => Promise.all(
+                ${JSON.stringify(files)}.map(([game, index, file, text]) => storage.write(game, index, file, text))))`);
         }
 
         await navigate(options.url);
@@ -776,7 +734,6 @@ const openWeb = async (options: {
             label: "web",
             home,
             screen: async () => plain((await evaluate("globalThis.__frame")) ?? ""),
-            drawn: async () => (await evaluate("globalThis.__drawn")) ?? 0,
             press: async (key) => {
                 // As the page's keydown events name it, once it is known to be
                 // a key
@@ -965,29 +922,27 @@ const until = async (player: Player, text: string, seconds = 60): Promise<string
     }
 };
 
-// The screen once something shows, nothing has been drawn for 400 milliseconds
+// The screen once something shows, it has stayed the same for 400 milliseconds
 // and no spinner shows: what the app shows once it is done with the keys
 // pressed so far. Once the app has exited, what it showed last
 const settle = async (player: Player, seconds = 60): Promise<string> => {
     const deadline = Date.now() + seconds * 1000;
-    let drawn = await player.drawn();
+    let screen = await player.screen();
     let since = Date.now();
 
     while (true) {
         await sleep(50);
-        const now = await player.drawn();
+        const exited = player.exitCode() !== null;
+        const now = await player.screen();
 
-        if (now !== drawn) {
-            drawn = now;
+        if (now !== screen) {
+            screen = now;
             since = Date.now();
-        } else if (Date.now() - since >= 400) {
-            const exited = player.exitCode() !== null;
-            const screen = await player.screen();
-            if (exited || (screen !== "" && !spinner.test(screen))) return screen;
+        } else if (Date.now() - since >= 400 && (exited || (screen !== "" && !spinner.test(screen)))) {
+            return screen;
         }
 
         if (Date.now() > deadline) {
-            const screen = await player.screen();
             throw new Error(
                 screen === ""
                     ? `Nothing shown within ${seconds} s`

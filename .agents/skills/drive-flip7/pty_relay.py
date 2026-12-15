@@ -24,6 +24,7 @@ if pid == 0:
     os.environ["TERM"] = "xterm-256color"
     os.execvp(sys.argv[1], sys.argv[1:])
 
+# The terminal app's Debug build asserts a window of 80 by 24
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 
 

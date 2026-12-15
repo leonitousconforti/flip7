@@ -201,35 +201,35 @@ type Memory() =
         for character in text do
             this.Press(string character)
 
-    /// The frame drawn last once one has been drawn, nothing has been drawn
-    /// for 400 milliseconds and no spinner shows: what a view shows once it is
-    /// done with the keys pressed so far
+    /// The frame drawn last once one has been drawn, it has stayed the same for
+    /// 400 milliseconds and no spinner shows: what a view shows once it is done
+    /// with the keys pressed so far
     member this.Settle(?seconds: float) : string =
         let seconds = defaultArg seconds 60.0
         let deadline = DateTime.Now.AddSeconds seconds
-        let count () = lock frames (fun () -> frames.Count)
-        let mutable drawn = count ()
+        let mutable frame = this.Frame
         let mutable since = DateTime.Now
         let mutable settled = None
 
         while settled.IsNone do
             Thread.Sleep 50
+            let now = this.Frame
 
-            if count () <> drawn then
-                drawn <- count ()
+            if now <> frame then
+                frame <- now
                 since <- DateTime.Now
             elif
                 (DateTime.Now - since).TotalMilliseconds >= 400
-                && drawn > 0
-                && not (spinning this.Frame)
+                && frame <> ""
+                && not (spinning frame)
             then
-                settled <- Some this.Frame
+                settled <- Some frame
 
             if settled.IsNone && DateTime.Now > deadline then
-                if drawn = 0 then
+                if frame = "" then
                     failwith $"Nothing drawn within {seconds} s"
                 else
-                    failwith $"Still drawing after {seconds} s. The frame:\n{plain this.Frame}"
+                    failwith $"Still drawing after {seconds} s. The frame:\n{plain frame}"
 
         settled.Value
 

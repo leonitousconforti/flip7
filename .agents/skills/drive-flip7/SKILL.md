@@ -41,7 +41,7 @@ nix develop -c node .agents/skills/drive-flip7/drive.ts <terminal|web|both> <ste
 | `{ "press": "ArrowDown", "times": 2 }` | presses a key: `Enter`, `Escape`, `Backspace`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character |
 | `{ "type": "Leo" }` | presses each character |
 | `{ "wait": 500 }` | waits some milliseconds |
-| `{ "shot": "label", "seconds": 60 }` | waits until something shows, nothing has been drawn for 400 ms and no spinner shows, then prints the screen |
+| `{ "shot": "label", "seconds": 60 }` | waits until something shows, the screen has stayed the same for 400 ms and no spinner shows, then prints it |
 
 | Option | Means |
 | --- | --- |
@@ -159,9 +159,6 @@ changed: update them to match.
 ## Traps
 
 - dotnet and Node are on the `PATH` only in the dev shell.
-- The terminal app moves no cursor unless `TERM` names a terminal .NET knows,
-  such as `xterm-256color`, and asserts an 80 by 24 window; `pty_relay.py`
-  sets both.
 - Keys reach a view only while it listens. After a key that leaves a screen,
   wait with `until` for the next screen before pressing on, or keys are lost.
 - Port 5280 is often the user's own dev server. Never use it, and never stop a
@@ -178,11 +175,5 @@ changed: update them to match.
   (`Page.captureScreenshot`); for a sharper one start Chrome with
   `--force-device-scale-factor=2`, since `Emulation.setDeviceMetricsOverride`
   breaks the WebGL canvas.
-- To fill IndexedDB before the app opens it, run the script on a file the
-  server serves as is (`players.ts` uses `lib/xterm/css/xterm.css`): the dev
-  server answers any address it doesn't know with the app, which opens the
-  store first.
-- Downloads in headless Chrome go where `Browser.setDownloadBehavior` says, set
-  on the browser's connection, not the page's.
 - A replay ingests at the store's pace, 100 ms an instant, so a shot of one
   waits until it is all in; the subcommands take `--pace 1`.
