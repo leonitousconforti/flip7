@@ -88,7 +88,6 @@ changed: update them to match.
 
 ## Traps
 
-- dotnet is on the `PATH` only in the dev shell.
 - Keys reach a view only while it listens. After a key that leaves a screen,
   wait with `Until` for the next screen before pressing on, or keys are lost.
 - Seed games for any screen that lists them, under fixed names, as
