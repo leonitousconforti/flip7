@@ -15,7 +15,7 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet tool restore
-      - run: dotnet fantomas --check src test ui
+      - run: dotnet fantomas --check src test ui .agents
 
   build:
     runs-on: ubuntu-latest
