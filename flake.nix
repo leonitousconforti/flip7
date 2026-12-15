@@ -21,6 +21,7 @@
             pkgs.dotnetCorePackages.sdk_11_0-bin
             pkgs.knope
             pkgs.nodejs-slim
+            pkgs.tmux
           ];
           DOTNET_ROOT = "${pkgs.dotnetCorePackages.sdk_11_0-bin}/share/dotnet";
         };

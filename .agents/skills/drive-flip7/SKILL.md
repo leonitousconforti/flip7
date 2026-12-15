@@ -134,9 +134,17 @@ that app too, with a script of your own in your scratchpad:
 - Downloads go where `Browser.setDownloadBehavior` says, set on the browser's
   connection, not the page's. Answer the file dialog with
   `Page.setInterceptFileChooserDialog` and `DOM.setFileInputFiles`.
-- The terminal app reads keys from a terminal: run it in a pseudo-terminal,
-  such as one from Python's `pty` module, with `TERM=xterm-256color`, or .NET
-  moves no cursor, and an 80 by 24 window, which the Debug build asserts. Set
-  `HOME` to a scratch directory, so its games and downloads land there, not in
-  the user's. In the dev shell on macOS, `python3` says "tool 'python3' not
-  found" until `DEVELOPER_DIR` is unset: run `env -u DEVELOPER_DIR python3`.
+- The terminal app reads keys from a terminal: run it in tmux, which the dev
+  shell has, on a tmux server of its own. Give it the 80 by 24 window the Debug
+  build asserts, a `TERM` .NET knows, or it moves no cursor, and a scratch
+  `HOME`, so its games and downloads land there, not in the user's:
+
+  ```sh
+  tmux -L flip7 new-session -d -s app -x 80 -y 24 \
+      "HOME=<scratch> TERM=xterm-256color dotnet ui/terminal/bin/Debug/net11.0/Flip7.UI.Terminal.dll"
+  tmux -L flip7 send-keys -t app Down Enter   # or Escape, BSpace, Space, Home, End, PPage, NPage, h
+  tmux -L flip7 capture-pane -t app -p        # prints the screen, with -e its styles too
+  tmux -L flip7 kill-server
+  ```
+
+  Poll `capture-pane` until the next screen shows before pressing on.
