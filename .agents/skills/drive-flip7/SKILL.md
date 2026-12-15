@@ -1,131 +1,33 @@
 ---
 name: drive-flip7
-description: Drive flip7's terminal app (in a pseudo-terminal) and web app (in headless Chrome) with scripted key presses and read the screens they draw, or run its views in dotnet fsi on an in-memory host. Use it to see a UI change working in either app, to check that both apps draw the same screens, or to diff the screens of two builds.
+description: Run flip7's UI views in dotnet fsi on a host in memory, pressing keys and reading the frames they draw. Use it to see a UI change working, or to diff the frames two builds draw. It also says when to test the web app in Chrome, or the terminal app in a pseudo-terminal, and what that takes.
 ---
 
-# Driving flip7's apps
+# Driving flip7's views
 
-Both apps draw the same 80 by 24 frames from the same views in `ui/`, so one
-script of steps runs against either, and their screens compare as plain text.
+Both apps run the same views from `ui/`, each on a host of its own: the
+terminal app on the console (`ui/terminal`), the web app in the browser
+(`ui/web`). `InMemoryHost.fsx` runs the views in `dotnet fsi` on a host in
+memory instead: it keeps every frame drawn, takes the keys a script presses,
+and keeps games, downloads and uploads in dictionaries. For a change to what a
+screen shows or how it behaves, checking it there is enough.
 
-| Tool | What it runs | Use it for |
-| --- | --- | --- |
-| `drive.ts` | the terminal app, the web app, or both, through a JSON script of steps | seeing a change in the real apps, comparing the two, diffing two builds |
-| `players.ts` | the same, as a library | scenarios a script of steps can't express |
-| `InMemoryHost.fsx` | the views in `dotnet fsi`, on a host in memory | checks that need the library beside the views, and exact frames, styles included |
-
-Everything here is in this folder; paths below are from the repository root.
+Paths below are from the repository root.
 
 ## Setup
 
-Run commands in the dev shell, which has dotnet and Node: prefix them with
-`nix develop -c`, or use a shell direnv has loaded. Python 3 and Google Chrome
-come from the machine; set `PYTHON` or `CHROME` to use others.
+Run commands in the dev shell, which has dotnet: prefix them with
+`nix develop -c`, or use a shell direnv has loaded. The host references the
+terminal app's Debug build in its own checkout, so build that first:
 
 ```sh
-nix develop -c dotnet build ui/terminal   # for the terminal app and the in-memory host
-nix develop -c dotnet build ui/web        # for the web app (drive.ts builds it if it has to)
+nix develop -c dotnet build ui/terminal
 ```
 
-## drive.ts
+## Scenarios
 
-```sh
-nix develop -c node .agents/skills/drive-flip7/drive.ts <terminal|web|both> <steps> [options] [-- <terminal app arguments>]
-```
-
-`<steps>` is a JSON file, or the JSON itself, holding a list of steps:
-
-| Step | Does |
-| --- | --- |
-| `{ "until": "text", "seconds": 60 }` | waits until the screen shows the text |
-| `{ "press": "ArrowDown", "times": 2 }` | presses a key: `Enter`, `Escape`, `Backspace`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character |
-| `{ "type": "Leo" }` | presses each character |
-| `{ "wait": 500 }` | waits some milliseconds |
-| `{ "shot": "label", "seconds": 60 }` | waits until something shows, the screen has stayed the same for 400 ms and no spinner shows, then prints it |
-
-| Option | Means |
-| --- | --- |
-| `--build <dir>` | the terminal app's build to run, rather than its Debug build in this checkout |
-| `--url <url>` | open the web app there, rather than start its dev server on a free port |
-| `--wwwroot <dir>` | serve a published wwwroot with the headers its threads need, rather than start the dev server |
-| `--games <dir>` | start with the games kept under this timelines directory |
-| `--home <dir>` | where the apps keep games (`timelines`) and save downloads (`Downloads`), rather than a new temporary directory; with `both`, each app gets one under it |
-| `--out <dir>` | also write each shot to `<dir>/<app>/<NN>-<label>.txt` |
-| `--log` | print what the web page and its workers, where .NET writes, logged and threw |
-
-The terminal app runs in its home with `HOME` set to it, so it never touches
-your games or downloads. The web app gets a fresh Chrome profile, its downloads
-are saved in its home, and its IndexedDB is filled from the home's `timelines`
-before the page opens and written back there when the run ends, so the games
-either app kept are files to read or diff afterwards. The page's file dialog,
-which importing games opens, takes the newest file in its home's `Downloads`
-that it accepts, the file the terminal app lists first, so the same keys import
-the same file in both apps.
-
-With `both`, each shot of the terminal app is compared with the web app's, row
-by row. The exit code is 0 when every step ran and every shot matched, 1 when a
-step failed (its error shows the screen) or shots differ, and 2 for a usage
-error, such as a step that isn't one or a directory that isn't there, found
-before anything starts.
-
-Examples:
-
-```sh
-# Both apps through the menu: expect "0 of 4 shots differ"
-nix develop -c node .agents/skills/drive-flip7/drive.ts both .agents/skills/drive-flip7/examples/menu.json
-
-# A seeded game to start other runs with: it is kept under /tmp/seed/timelines
-nix develop -c node .agents/skills/drive-flip7/drive.ts terminal '[{ "shot": "simulated", "seconds": 120 }, { "press": "q" }]' \
-    --home /tmp/seed -- simulate --player Alice --player Bob,MaximizesExpectedValue --seed 3 --pace 1
-nix develop -c node .agents/skills/drive-flip7/drive.ts both my-steps.json --games /tmp/seed/timelines
-
-# Two builds: build main in a worktree of its own, then diff the shots
-git worktree add --detach /tmp/main main
-nix develop -c dotnet build /tmp/main/ui/terminal
-nix develop -c node .agents/skills/drive-flip7/drive.ts terminal my-steps.json --build /tmp/main/ui/terminal/bin/Debug/net11.0 --out /tmp/main-shots
-nix develop -c node .agents/skills/drive-flip7/drive.ts terminal my-steps.json --out /tmp/branch-shots
-diff -r /tmp/main-shots /tmp/branch-shots
-git worktree remove --force /tmp/main
-```
-
-Seed games for any screen that lists them: games are named for when they
-started, so games made during a run list differently every time.
-
-Some screens differ on purpose:
-
-- What is said once the menu or a game is over: the terminal app prints it once
-  it has exited, while the page draws it and asks for a reload.
-- The zips to import from: the page lists its file dialog first.
-- Anything drawn at random, such as the bots the play form seats.
-
-## players.ts
-
-The players behind `drive.ts`, for scripts of your own, in your scratchpad:
-`openTerminal`, `openWeb`, `serveDev` and `serveFolder` start things, every one
-of them has a `stop`, and an interrupted script stops them all. `until`,
-`settle` and `runSteps` work on either player.
-
-```ts
-import { openTerminal, settle, until } from "<repository>/.agents/skills/drive-flip7/players.ts";
-
-const terminal = await openTerminal({ home: "/tmp/leo", args: ["play", "Leo", "--seed", "7"] });
-
-try {
-    await until(terminal, "[h]it");
-    await terminal.press("h");
-    console.log(await settle(terminal));
-} finally {
-    await terminal.stop();
-}
-```
-
-## InMemoryHost.fsx
-
-Runs views in `dotnet fsi` on a `Memory` host: `Press`, `Type`, `Until` and
-`Settle` work as the steps do, `Frames` and `Frame` keep every frame exactly as
-drawn (`plain` strips the styles), `Games`, `Downloads` and `Uploads` are
-dictionaries, and `Load` keeps the games under a timelines directory. It
-references the terminal app's Debug build in its own checkout.
+A scenario is an F# script, in your scratchpad, that loads the host, runs a
+view on it, presses keys and prints the screens it wants to see:
 
 ```fsharp
 #load "<repository>/.agents/skills/drive-flip7/InMemoryHost.fsx"
@@ -140,40 +42,100 @@ memory.Press "h"
 printfn "%s" (plain (memory.Settle()))
 ```
 
-`examples/menu.fsx` walks the tour of `examples/menu.json` and prints the same
-screens as `drive.ts`.
-
-To run a scenario on another checkout's build, such as main's in a worktree,
-leave the `#load` out of it and load that checkout's copy instead:
-
 ```sh
-nix develop -c dotnet fsi --load:/tmp/main/.agents/skills/drive-flip7/InMemoryHost.fsx my-scenario.fsx
+nix develop -c dotnet fsi my-scenario.fsx
 ```
 
-When loading it fails with `FS0764: No assignment given for field ... of type
-'Mvu.Host'`, or any other error in `Memory`, `Mvu.Host` has changed shape:
+| Member | Does |
+| --- | --- |
+| `Host` | the host to run views on, such as `Main.Run memory.Host` for the menu |
+| `Press "ArrowDown"` | presses a key: `Enter`, `Escape`, `Backspace`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, or one character |
+| `Type "Leo"` | presses each character |
+| `Until "text"` | waits until the frame drawn last shows the text, and answers it |
+| `Settle()` | waits until a frame has been drawn, it has stayed the same for 400 ms and no spinner shows, and answers it: what a view shows once it is done with the keys pressed so far |
+| `Frames`, `Frame` | every frame drawn, and the last, styles included: `plain` strips them |
+| `Games`, `Downloads`, `Uploads` | the games kept, the files downloaded, and the files at hand to upload, as dictionaries |
+| `Load "<timelines>"` | keeps the games kept under a timelines directory |
+
+`Until` and `Settle` give up after 60 seconds, or the seconds given, showing
+the frame drawn last.
+
+`examples/menu.fsx` keeps a game to list, then tours the menu and prints each
+screen.
+
+## Diffing two builds
+
+Run the same scenario on each build, with each checkout's own copy of the
+host, and diff what they print. For that, leave the `#load` out of the scenario,
+keeping `open InMemoryHost`, and load the host on the command line:
+
+```sh
+git worktree add --detach /tmp/main main
+nix develop -c dotnet build /tmp/main/ui/terminal
+nix develop -c dotnet fsi --load:/tmp/main/.agents/skills/drive-flip7/InMemoryHost.fsx my-scenario.fsx > /tmp/main.txt
+nix develop -c dotnet fsi --load:.agents/skills/drive-flip7/InMemoryHost.fsx my-scenario.fsx > /tmp/branch.txt
+diff /tmp/main.txt /tmp/branch.txt
+git worktree remove --force /tmp/main
+```
+
+Print frames without `plain` to diff their styles too.
+
+When loading the host fails with `FS0764: No assignment given for field ... of
+type 'Mvu.Host'`, or any other error in `Memory`, `Mvu.Host` has changed shape:
 update `Memory` to match `ui/shared/Mvu.fs`, in the change that changed it.
 When its `#r` paths find no build, the framework `ui/terminal` targets has
 changed: update them to match.
 
 ## Traps
 
-- dotnet and Node are on the `PATH` only in the dev shell.
+- dotnet is on the `PATH` only in the dev shell.
 - Keys reach a view only while it listens. After a key that leaves a screen,
-  wait with `until` for the next screen before pressing on, or keys are lost.
-- Port 5280 is often the user's own dev server. Never use it, and never stop a
-  server you didn't start: `drive.ts` starts its own on a free port and stops
-  only that one, even when interrupted.
-- Build and serve the web app with the dev shell's dotnet. The copy of the SDK
-  with the WebAssembly workload (`~/Library/Caches/dotnet-wasm-sdk`) is only
-  for AOT publishes: a Debug build made with it never draws a frame.
-- An AOT `dotnet publish ui/web -c Release` that follows a non-AOT Release
-  build of it reuses `obj/Release` and dies at startup: delete
+  wait with `Until` for the next screen before pressing on, or keys are lost.
+- Seed games for any screen that lists them, under fixed names, as
+  `examples/menu.fsx` does: games are named for when they started, so games
+  made during a run list differently every time.
+- A replay reads its game in at a pace, 100 ms an instant unless it is given
+  one, and `Settle` waits until it is all in: seed short games, or pass the
+  views that take a pace `Some 1`.
+
+## Testing the apps themselves
+
+The in-memory host runs the views and nothing else. It never runs the web app's
+own code in `ui/web` (`BrowserBindings.fs`, `main.ts`, `terminal.ts`,
+`storage.ts`, downloads, uploads, and what a trimmed publish keeps), nor the
+terminal app's in `ui/terminal` (the console, games on disk, Downloads and the
+subcommands). For a visual change, the in-memory host is all it takes. When
+you're fixing a bug or building a feature in one of the apps themselves, test
+that app too, with a script of your own in your scratchpad:
+
+- Serve the web app with the dev shell's dotnet, on a free port:
+  `ASPNETCORE_URLS=http://127.0.0.1:<port> dotnet run --project ui/web --no-launch-profile`.
+  Port 5280 is often the user's own dev server: never use it, and never stop a
+  server you didn't start. Serve a publish with the headers its threads need:
+  `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`.
+- The SDK copy with the WebAssembly workload (`~/Library/Caches/dotnet-wasm-sdk`)
+  is only for AOT publishes: a Debug build made with it never draws a frame. An
+  AOT publish that follows a non-AOT Release build dies at startup: delete
   `ui/web/obj/Release` and `ui/web/bin/Release` first.
-- The page's canvas holds no text: the web player keeps the frames .NET hands
-  to `globalThis.flip7.show`. To see the drawing itself, take a screenshot
-  (`Page.captureScreenshot`); for a sharper one start Chrome with
-  `--force-device-scale-factor=2`, since `Emulation.setDeviceMetricsOverride`
-  breaks the WebGL canvas.
-- A replay ingests at the store's pace, 100 ms an instant, so a shot of one
-  waits until it is all in; the subcommands take `--pace 1`.
+- Drive the page in a headless Chrome with a fresh profile, over the DevTools
+  protocol, which Node's global `WebSocket` can talk. Press keys with
+  `Input.dispatchKeyEvent`, a `rawKeyDown` then a `keyUp`, each with the `key`
+  and its `windowsVirtualKeyCode`.
+- The canvas holds no text: `main.ts` hands .NET its `show` function on
+  `globalThis.flip7`, so wrap it from `Page.addScriptToEvaluateOnNewDocument` to
+  keep the frames. To see the drawing itself, take a screenshot; for a sharper
+  one, start Chrome with `--force-device-scale-factor=2`, since
+  `Emulation.setDeviceMetricsOverride` breaks the WebGL canvas.
+- To fill IndexedDB before the app opens it, open a file the server serves as
+  is, such as `lib/xterm/css/xterm.css`, then import `storage.js` there and
+  call its `write`: the dev server answers any address it doesn't know with the
+  app, which opens the store first.
+- Downloads go where `Browser.setDownloadBehavior` says, set on the browser's
+  connection, not the page's. Answer the file dialog with
+  `Page.setInterceptFileChooserDialog` and `DOM.setFileInputFiles`.
+- The terminal app reads keys from a terminal: run it in a pseudo-terminal,
+  such as one from Python's `pty` module, with `TERM=xterm-256color`, or .NET
+  moves no cursor, and an 80 by 24 window, which the Debug build asserts. Set
+  `HOME` to a scratch directory, so its games and downloads land there, not in
+  the user's.

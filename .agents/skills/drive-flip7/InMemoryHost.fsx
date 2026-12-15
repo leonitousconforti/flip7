@@ -1,8 +1,8 @@
 // A host in memory to run flip7's views on in dotnet fsi, with nothing between
 // them and the script: it keeps every frame drawn, takes the keys the script
 // presses, and keeps games, downloads and uploads in dictionaries. It suits
-// checks that need the library beside the views, and diffs of the exact frames,
-// styles and all, that two builds draw.
+// checking a change to the views, and diffing the exact frames, styles and
+// all, that two builds draw.
 //
 // It references the terminal app's Debug build in its own checkout, so build
 // that first (dotnet build ui/terminal), then load it from a script:
@@ -44,7 +44,7 @@ let private named =
         "PageDown", (ConsoleKey.PageDown, '\000')
     ]
 
-/// A key pressed by name, as drive.ts names keys, or a character, as the
+/// A key pressed by name, as a browser names keys, or a character, as the
 /// terminal reports it (see ui/web/terminal.ts, which reports keys the same way)
 let keyOf (key: string) : Mvu.Key =
     match Map.tryFind key named with
@@ -83,8 +83,7 @@ let keyOf (key: string) : Mvu.Key =
         let names = named |> Map.keys |> String.concat ", "
         invalidArg (nameof key) $"No key named {key}: press one of {names}, or a character"
 
-/// A frame as plain text, as drive.ts prints screens: no styles, and no
-/// trailing spaces or blank rows
+/// A frame as plain text: no styles, and no trailing spaces or blank rows
 let plain (frame: string) : string =
     let rows =
         Regex.Replace(frame, "\x1b\\[[0-9;?]*[ -/]*[@-~]", "").Split '\n'
