@@ -138,4 +138,5 @@ that app too, with a script of your own in your scratchpad:
   such as one from Python's `pty` module, with `TERM=xterm-256color`, or .NET
   moves no cursor, and an 80 by 24 window, which the Debug build asserts. Set
   `HOME` to a scratch directory, so its games and downloads land there, not in
-  the user's.
+  the user's. In the dev shell on macOS, `python3` says "tool 'python3' not
+  found" until `DEVELOPER_DIR` is unset: run `env -u DEVELOPER_DIR python3`.
