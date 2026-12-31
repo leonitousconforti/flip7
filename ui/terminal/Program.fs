@@ -52,6 +52,17 @@ type public PlayArgs =
             | PlayArgs.Pace _ -> "milliseconds between dealt instants"
 
 [<RequireQualifiedAccess>]
+type public ContinueArgs =
+    | [<MainCommand; Unique>] Directory of directory: string
+    | [<Unique>] Pace of milliseconds: int
+
+    interface IArgParserTemplate with
+        member this.Usage =
+            match this with
+            | ContinueArgs.Directory _ -> "the directory the games are recorded under; timelines when not given"
+            | ContinueArgs.Pace _ -> "milliseconds between dealt instants"
+
+[<RequireQualifiedAccess>]
 type public DeleteArgs =
     | [<MainCommand; Unique>] Directory of directory: string
 
@@ -92,6 +103,7 @@ type public Arguments =
     | [<CliPrefix(CliPrefix.None)>] Replay of ParseResults<ReplayArgs>
     | [<CliPrefix(CliPrefix.None)>] Simulate of ParseResults<SimulateArgs>
     | [<CliPrefix(CliPrefix.None)>] Play of ParseResults<PlayArgs>
+    | [<CliPrefix(CliPrefix.None)>] Continue of ParseResults<ContinueArgs>
     | [<CliPrefix(CliPrefix.None)>] Delete of ParseResults<DeleteArgs>
     | [<CliPrefix(CliPrefix.None)>] Inference of ParseResults<InferenceArgs>
     | [<CliPrefix(CliPrefix.None)>] Export of ParseResults<ExportArgs>
@@ -103,6 +115,8 @@ type public Arguments =
             | Replay _ -> "replay a previously recorded game"
             | Simulate _ -> "simulate a full game and scrub through it as it unfolds"
             | Play _ -> "play interactively; Sage and naive bots fill the seats the humans leave open"
+            | Continue _ ->
+                "list the recorded games left unfinished, with who was seated at each, to play one on from where it stopped"
             | Delete _ -> "list the recorded games, with who was seated at each, to delete any of them"
             | Inference _ ->
                 "list the recorded games, with who was seated at each and their stats, to read how everyone plays in any of them"
@@ -143,7 +157,7 @@ let main args =
         ArgumentParser.Create<Arguments>(
             programName = "flip7",
             helpTextMessage =
-                "With no subcommand, flip7 opens a menu to play, simulate or replay a game, run inference on the games recorded under timelines, export some as a zip, import some from one, or delete some.",
+                "With no subcommand, flip7 opens a menu to play, continue, simulate or replay a game, run inference on the games recorded under timelines, export some as a zip, import some from one, or delete some.",
             errorHandler = ProcessExiter()
         )
 
@@ -184,6 +198,12 @@ let main args =
             $"To deal this lineup and its first cards again, pass the same names in the same order and --seed {seed}"
         ]
         |> List.iter (printfn "%s")
+        0
+    | Some(Continue unfinished) ->
+        let root = unfinished.GetResult(ContinueArgs.Directory, defaultValue = "timelines")
+        let pace = unfinished.TryGetResult <@ ContinueArgs.Pace @>
+        let host = ConsoleHost.at root
+        withConsole (Continue.Run host pace) |> List.iter (printfn "%s")
         0
     | Some(Delete delete) ->
         let root = delete.GetResult(DeleteArgs.Directory, defaultValue = "timelines")

@@ -336,6 +336,7 @@ type private Next =
     | Replaying
     | Inferring
     | Playing of seats: Play.Seat list
+    | Continuing
     | Simulating of players: (string * Strategy * Targeting) list
     | Exporting
     | Importing
@@ -368,6 +369,7 @@ type private Msg =
 
 let private options = [
     Shows Screen.PlayTable, "play a game", "seat people, Sage and bots, then play"
+    Runs Continuing, "continue a game", "pick a game left unfinished to play on where it stopped"
     Shows Screen.SimulateTable, "simulate a game", "watch bots play the strategies you pick"
     Runs Replaying, "replay a game", "scrub through a game kept here"
     Runs Inferring, "run inference", "read how everyone plays in the games you pick"
@@ -446,10 +448,11 @@ let private view (model: Model) : string =
     | Screen.SimulateTable -> SimulateTable.view model.SimulateTable
 
 /// The menu, where everything starts: play a game at a table seated with
-/// people, Sage and bots, simulate one at a table of bots playing the
-/// strategies picked, replay a game the host keeps, picked from a list of them
-/// with who was seated at each, run inference on some of them, to read how
-/// everyone plays, export some as a zip, import some from one, or delete some.
+/// people, Sage and bots, play on a game left unfinished where it stopped,
+/// simulate one at a table of bots playing the strategies picked, replay a
+/// game the host keeps, picked from a list of them with who was seated at each,
+/// run inference on some of them, to read how everyone plays, export some as a
+/// zip, import some from one, or delete some.
 /// Once whatever the menu led to is quit, the menu is back, until the menu
 /// itself is quit
 let public Run (host: Mvu.Host) : Async<unit> =
@@ -495,6 +498,9 @@ let public Run (host: Mvu.Host) : Async<unit> =
                     | Playing seats ->
                         let! said, _ = Play.Run host seats None None
                         return Ok said
+                    | Continuing ->
+                        let! said = Continue.Run host None
+                        return Ok said
                 with error ->
                     return Error error.Message
             }
@@ -504,7 +510,7 @@ let public Run (host: Mvu.Host) : Async<unit> =
             let back = { model with Screen = Screen.Menu; Next = None }
 
             match ran, next with
-            | Ok said, Playing _ -> return! visit { back with Notice = said }
+            | Ok said, (Playing _ | Continuing) -> return! visit { back with Notice = said }
             | Ok _, _ -> return! visit back
             | Error problem, _ -> return! visit { back with Notice = [ problem ] }
     }

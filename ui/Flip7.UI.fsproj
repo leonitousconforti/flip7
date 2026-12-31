@@ -29,11 +29,13 @@
     <Compile Include="screens/InferenceScreen.fs" />
     <Compile Include="screens/MenuScreen.fs" />
     <Compile Include="screens/ReplayListScreen.fs" />
+    <Compile Include="screens/ContinueScreen.fs" />
     <Compile Include="screens/SeatingScreen.fs" />
 
     <Compile Include="Replay.fs" />
     <Compile Include="ReplayList.fs" />
     <Compile Include="Play.fs" />
+    <Compile Include="Continue.fs" />
     <Compile Include="Simulate.fs" />
     <Compile Include="Delete.fs" />
     <Compile Include="Export.fs" />
